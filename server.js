@@ -1225,6 +1225,7 @@ function statusClass(status) {
   if (s.includes('complete') || s === 'closed' || s === 'approved') return 'good';
   if (s.includes('progress') || s.includes('monitor')) return 'info';
   if (s.includes('pending') || s.includes('not started')) return 'warn';
+  if (s === 'on hold') return 'warn';
   if (s.includes('blocked') || s.includes('delay') || s.includes('rejected') || s.includes('open')) return 'bad';
   if (s.includes('cancel')) return 'muted';
   return 'neutral';
@@ -1563,7 +1564,7 @@ function taskDone(task) {
 }
 
 function taskActive(task) {
-  return ['ready', 'in progress', 'blocked', 'delayed'].includes(String(task.status || '').toLowerCase());
+  return ['ready', 'in progress', 'on hold', 'blocked', 'delayed'].includes(String(task.status || '').toLowerCase());
 }
 
 function taskWaiting(task) {
@@ -1581,7 +1582,7 @@ function nextWorkflowOrder(db, projectId) {
 
 function currentWorkflowTask(db, projectId) {
   const steps = workflowTasks(db, projectId);
-  return steps.find(t => ['ready', 'in progress', 'blocked', 'delayed'].includes(String(t.status || '').toLowerCase())) || steps.find(t => !taskDone(t)) || null;
+  return steps.find(t => ['ready', 'in progress', 'on hold', 'blocked', 'delayed'].includes(String(t.status || '').toLowerCase())) || steps.find(t => !taskDone(t)) || null;
 }
 
 function isCurrentWorkflowTask(db, task) {
@@ -2061,7 +2062,7 @@ function workflowTimelineHtml(db, project, user) {
 
 function workflowStatusOptions(task, user) {
   const status = String(task.status || '').trim();
-  const base = task.workflowManaged ? ['Ready', 'In Progress', 'Completed', 'Blocked', 'Delayed'] : ['Not Started', 'In Progress', 'Completed', 'Blocked', 'Delayed', 'Cancelled'];
+  const base = task.workflowManaged ? ['Ready', 'In Progress', 'On Hold', 'Completed', 'Blocked', 'Delayed'] : ['Not Started', 'In Progress', 'On Hold', 'Completed', 'Blocked', 'Delayed', 'Cancelled'];
   const list = [...new Set([status, ...base].filter(Boolean))];
   return list.map(v => formOption(v, v, status)).join('');
 }
@@ -2559,7 +2560,7 @@ function renderTasks(db, user, requestedView = 'open', message = '') {
   const openTasks = tasks.filter(t => !taskStatusClosedLike(t.status));
   const closedTasks = tasks.filter(t => taskStatusClosedLike(t.status));
   const create = (db.projects || []).length
-    ? `<details class="create-box"><summary>Create Task</summary><p>Every employee can create a normal task. Workflow steps are managed only by Level 5 from the Projects page.</p><form class="form-grid" method="post" action="/tasks/new"><label>Project<select name="projectId">${projectOptionsHtml(db)}</select></label><label>Task Type<select name="taskType">${taskTypeOptionsHtml('General Task')}</select></label><label>Assign To${employeeInputHtml(db, 'assignedTo', isExcludedFromDeliverables(user) ? '' : user.displayName)}</label><label>Priority<select name="priority">${priorityOptionsHtml('Medium')}</select></label><label>Due Date<input type="date" name="dueDate"></label><label>Status<select name="status">${statusOptionsHtml(['Not Started','In Progress','Completed','Blocked','Delayed','Closed','Cancelled'], 'Not Started')}</select></label><label class="wide">Task / Deliverable<textarea name="title" required></textarea></label><label class="wide">Instruction / Next Action<textarea name="nextAction"></textarea></label><label class="wide">Task Comment / Work Notes<textarea name="comments" placeholder="Optional comment for this task"></textarea></label><label class="wide">Impact If Delayed<textarea name="impactIfDelayed"></textarea></label><button class="button">Create Task</button></form></details>`
+    ? `<details class="create-box"><summary>Create Task</summary><p>Every employee can create a normal task. Workflow steps are managed only by Level 5 from the Projects page.</p><form class="form-grid" method="post" action="/tasks/new"><label>Project<select name="projectId">${projectOptionsHtml(db)}</select></label><label>Task Type<select name="taskType">${taskTypeOptionsHtml('General Task')}</select></label><label>Assign To${employeeInputHtml(db, 'assignedTo', isExcludedFromDeliverables(user) ? '' : user.displayName)}</label><label>Priority<select name="priority">${priorityOptionsHtml('Medium')}</select></label><label>Due Date<input type="date" name="dueDate"></label><label>Status<select name="status">${statusOptionsHtml(['Not Started','In Progress','Completed','Blocked','On Hold','Delayed','Closed','Cancelled'], 'Not Started')}</select></label><label class="wide">Task / Deliverable<textarea name="title" required></textarea></label><label class="wide">Instruction / Next Action<textarea name="nextAction"></textarea></label><label class="wide">Task Comment / Work Notes<textarea name="comments" placeholder="Optional comment for this task"></textarea></label><label class="wide">Impact If Delayed<textarea name="impactIfDelayed"></textarea></label><button class="button">Create Task</button></form></details>`
     : '<div class="notice muted-notice">Ask a Level 5 administrator to create a project before adding tasks.</div>';
   const visible = view === 'closed' ? closedTasks : openTasks;
   const canDelete = task => Number(user.clearance || 1) >= 5 || (!task.workflowManaged && taskAssignableByUser(task, user));
