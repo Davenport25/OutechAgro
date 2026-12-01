@@ -1,0 +1,71 @@
+/* Olutech PMS 2026-12-01: presentation-only refinements.
+   No data storage, reporting, permission, or timer logic in this stylesheet. */
+.task-register > .section-title-row {align-items:start;}
+.category-tabs {display:flex;flex-wrap:wrap;gap:6px;margin:16px 0 20px;padding:6px;width:100%;max-width:100%;}
+.category-tabs a {display:inline-flex;align-items:center;gap:7px;white-space:nowrap;min-height:40px;}
+.category-tabs a span {display:inline-grid;place-items:center;min-width:22px;padding:2px 6px;border-radius:99px;background:rgba(23,78,54,.08);font-size:11px;font-weight:800;}
+.category-tabs a.active span {background:rgba(25,104,66,.12);}
+.employee-task-groups,.admin-user-groups {display:grid;gap:12px;margin-top:16px;}
+.employee-task-group,.admin-user-entry {border:1px solid var(--line);border-radius:13px;background:var(--panel);overflow:hidden;box-shadow:0 2px 12px rgba(16,54,39,.025);}
+.employee-task-group > summary,.admin-user-entry > summary {padding:17px 20px;display:flex;align-items:center;gap:14px;list-style:none;cursor:pointer;color:var(--ink);}
+.employee-task-group > summary::-webkit-details-marker,.admin-user-entry > summary::-webkit-details-marker {display:none;}
+.employee-task-group > summary:before,.admin-user-entry > summary:before {content:'+';color:var(--brand);display:grid;place-items:center;font-size:20px;font-weight:500;width:27px;height:27px;flex:none;border:1px solid var(--line);border-radius:8px;}
+.employee-task-group[open] > summary:before,.admin-user-entry[open] > summary:before {content:'−';}
+.employee-task-group[open] > summary,.admin-user-entry[open] > summary {border-bottom:1px solid var(--line);background:var(--ui-soft,var(--bg));}
+.employee-task-group-name {font-weight:800;font-size:15px;flex:1;}
+.employee-task-group-meta {font-size:12px;color:var(--muted);font-weight:650;text-align:right;}
+.compact-task-wrap {margin:0;border:0;border-radius:0;}
+.compact-task-table {width:100%;font-size:13px;}
+.compact-task-table th {white-space:nowrap;}
+.compact-task-table td {vertical-align:middle;padding-top:14px;padding-bottom:14px;}
+.compact-task-table .task-compact-title {min-width:225px;max-width:360px;}
+.compact-task-table .task-compact-title a {display:block;color:var(--brand);font-weight:750;text-decoration:none;line-height:1.35;overflow-wrap:anywhere;}
+.compact-task-table .task-compact-title a:hover {text-decoration:underline;}
+.compact-task-table .task-compact-title small {display:block;margin-top:4px;color:var(--muted);font-weight:500;}
+.compact-task-table .task-check-col {width:52px;}
+.compact-task-table input[type=checkbox] {width:18px;min-height:18px;cursor:pointer;}
+.task-open-button {white-space:nowrap;font-size:12px;min-height:35px;padding:8px 12px;}
+.task-workspace-primary {display:grid;grid-template-columns:1fr;align-items:stretch;gap:16px;}
+.task-workspace-primary > * {width:100%;flex:none;min-width:0;margin:0;}
+.task-workspace-primary > .task-timer {width:100%;}
+.task-workspace-primary .task-editor-box {padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);}
+.task-workspace-primary .task-editor-box > summary {font-size:16px;padding:0 0 12px;}
+.task-workspace-primary .mini-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;padding:0;border:0;background:transparent;}
+.task-workspace-primary .mini-form label.wide {grid-column:1 / -1;}
+.task-workspace-primary .mini-form button {justify-self:start;grid-column:1 / -1;}
+.task-workspace-primary textarea[name="nextAction"],
+.task-register textarea[name="nextAction"],
+.workflow-step-editor textarea[name="nextAction"],
+.workflow-step-add textarea[name="nextAction"] {min-height:170px;width:100%;line-height:1.6;font-size:14px;resize:vertical;padding:13px 14px;}
+.task-workspace-primary textarea[name="comments"] {min-height:120px;line-height:1.55;font-size:14px;}
+.task-workspace-primary input,.task-workspace-primary select {min-height:46px;font-size:14px;}
+.user-admin-identity {display:grid;gap:3px;flex:1;min-width:180px;}
+.user-admin-identity b {font-size:15px;}
+.user-admin-identity small {font-size:12px;color:var(--muted);font-weight:500;overflow-wrap:anywhere;}
+.user-admin-pills {display:flex;flex-wrap:wrap;gap:5px;align-items:center;}
+.user-admin-edit-hint {font-size:12px;color:var(--brand);white-space:nowrap;}
+.admin-user-body {padding:20px 24px 24px;}
+.admin-user-body > .muted-text {margin:0 0 18px;font-weight:500;}
+.user-management-page .user-edit-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:end;width:100%;}
+.user-management-page .user-edit-form > label {font-size:13px;min-width:0;gap:8px;}
+.user-management-page .user-edit-form input,
+.user-management-page .user-edit-form select {min-width:0;width:100%;min-height:50px;font-size:14px;padding:11px 13px;}
+.user-management-page .user-edit-form .wide {grid-column:1 / -1;}
+.user-management-page .user-edit-form .user-admin-actions {grid-column:1 / -1;justify-self:start;}
+.user-management-page .create-box .user-edit-form {margin-top:18px;}
+.user-management-page .danger-zone {margin-top:24px;max-width:none;}
+html[data-theme="dark"] .employee-task-group[open] > summary,html[data-theme="dark"] .admin-user-entry[open] > summary {background:var(--ui-soft);}
+html[data-theme="dark"] .employee-task-group,html[data-theme="dark"] .admin-user-entry {background:var(--panel);}
+@media(max-width:800px){
+  .task-workspace-primary .mini-form,.user-management-page .user-edit-form {grid-template-columns:1fr;}
+  .task-workspace-primary .mini-form label.wide,.user-management-page .user-edit-form .wide,.user-management-page .user-edit-form .user-admin-actions {grid-column:1;}
+  .admin-user-entry > summary {flex-wrap:wrap;}
+  .user-admin-pills {order:3;width:100%;margin-left:40px;}
+  .admin-user-body {padding:18px;}
+  .category-tabs a {flex:1 1 135px;justify-content:center;}
+}
+@media(max-width:500px){
+  .employee-task-group > summary,.admin-user-entry > summary {padding:14px;}
+  .employee-task-group-meta {font-size:11px;}
+  .category-tabs a {flex:1 1 130px;}
+}

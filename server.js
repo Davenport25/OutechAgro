@@ -25,6 +25,7 @@ const DEFAULT_WORKDAY_START = process.env.OLUTECH_WORKDAY_START || '09:00';
 const DEFAULT_WORKDAY_END = process.env.OLUTECH_WORKDAY_END || '18:00';
 const DEFAULT_EXPECTED_WORKDAY_HOURS = Number(process.env.OLUTECH_EXPECTED_WORKDAY_HOURS || 9);
 const MAX_TASK_FILE_BYTES = 4 * 1024 * 1024; // A single embedded file expands inside the Upstash JSON database.
+const PUBLIC_DIR = path.join(ROOT, 'public');
 
 const sessions = new Map();
 
@@ -1224,8 +1225,8 @@ function statusClass(status) {
   const s = String(status || '').toLowerCase();
   if (s.includes('complete') || s === 'closed' || s === 'approved') return 'good';
   if (s.includes('progress') || s.includes('monitor')) return 'info';
+  if (s === 'on hold' || s === 'on-hold' || s === 'onhold') return 'warn';
   if (s.includes('pending') || s.includes('not started')) return 'warn';
-  if (s === 'on hold') return 'warn';
   if (s.includes('blocked') || s.includes('delay') || s.includes('rejected') || s.includes('open')) return 'bad';
   if (s.includes('cancel')) return 'muted';
   return 'neutral';
@@ -1272,17 +1273,18 @@ function currentUser(req, db) {
 }
 
 function send(res, status, body, headers = {}) {
-  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', ...headers });
+  // Authenticated HTML is never deliberately cached, including by the installed PWA.
+  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store', ...headers });
   res.end(body);
 }
 
 function redirect(res, location) {
-  res.writeHead(302, { Location: location });
+  res.writeHead(302, { Location: location, 'Cache-Control': 'no-store' });
   res.end();
 }
 
 function sendJson(res, status, data) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store' });
   res.end(JSON.stringify(data));
 }
 
@@ -1428,6 +1430,16 @@ function uiIcon(name) {
   return `<svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.overview}</svg>`;
 }
 
+function renderInstallGuide() {
+  return `<section class="panel pwa-install-guide" aria-labelledby="installHeading">
+    <div class="pwa-install-hero"><img src="/public/icons/olutech-192.png" width="68" height="68" alt="Olutech PMS application icon"><div><p class="pwa-eyebrow">OLUTECH AGRO WORKSPACE</p><h1 id="installHeading">Install Olutech PMS</h1><p>Launch your project management workspace from the Windows Start menu or desktop, with its own application window.</p></div></div>
+    <div class="pwa-install-actions"><button class="button" type="button" id="pwaInstallButton">Install desktop app</button><a class="button secondary" href="/dashboard">Back to workspace</a></div>
+    <p id="pwaInstallStatus" class="pwa-install-status" role="status" aria-live="polite">Use Microsoft Edge or Google Chrome for desktop installation.</p>
+    <div class="pwa-install-steps"><h2>If the install prompt does not appear</h2><ol><li>Open this PMS website in Microsoft Edge or Google Chrome.</li><li>In <b>Edge</b>, choose <b>Menu (…)</b> &gt; <b>Apps</b> &gt; <b>Install this site as an app</b>.</li><li>In <b>Chrome</b>, use the install icon in the address bar or <b>Menu</b> &gt; <b>Cast, save and share</b> &gt; <b>Install page as app</b> (wording may vary).</li><li>Choose <b>Install</b> and pin the Olutech PMS to your taskbar or Start menu.</li></ol></div>
+    <p class="pwa-online-note"><b>Internet connection required.</b> This installed app connects to the same secure online PMS. Projects, employee data, task files and reports are not stored for offline access on this device. Persistent Vercel storage must be configured separately.</p>
+  </section>`;
+}
+
 function page(title, body, user) {
   const nav = user ? navHtml(user) : '';
   const showPasswordLink = user && (Number(user.clearance || 1) >= 5 || user.mustChangePassword === true);
@@ -1449,9 +1461,17 @@ function page(title, body, user) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#165748" />
+  <meta name="application-name" content="Olutech PMS" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/public/icons/olutech-192.png" />
+  <link rel="apple-touch-icon" href="/public/icons/olutech-192.png" />
   <title>${escapeHtml(title)} | Olutech Agro PMS</title>
   <link rel="stylesheet" href="/public/styles.css" />
   <link rel="stylesheet" href="/public/interface.css" />
+  <link rel="stylesheet" href="/public/pwa.css" />
+  <link rel="stylesheet" href="/public/management-updates.css" />
 </head>
 <body class="${user ? 'app-page' : 'auth-page'}">
   <header class="topbar">
@@ -1460,6 +1480,7 @@ function page(title, body, user) {
       <a class="brand" href="/dashboard"><span class="brand-mark">OA</span><span class="brand-copy"><strong>OLUTECH <em>AGRO</em></strong><small>Operations Workspace</small></span></a>
       ${user ? '<span class="workspace-divider" aria-hidden="true"></span><span class="workspace-wordmark">Project Management</span>' : ''}
     </div>
+    <a class="pwa-topbar-link" data-pwa-install-link href="/install" aria-label="Install Olutech PMS desktop app">${uiIcon('sparkle')}<span>Install desktop app</span></a>
     ${userbar}
   </header>
   <div class="shell">
@@ -1468,6 +1489,7 @@ function page(title, body, user) {
     <main class="content" id="mainContent">${user ? `<div class="page-context"><span>Olutech Workspace</span><span class="crumb-divider">/</span><strong>${escapeHtml(title)}</strong></div>${persistenceWarningHtml()}` : ''}${body}</main>
   </div>
   ${user ? '<script src="/public/notifications.js" defer></script>' : ''}
+  <script src="/public/pwa.js" defer></script>
   ${user ? `<script>
     function toggleOlutechNav(force) {
       const shouldOpen = typeof force === 'boolean' ? force : !document.body.classList.contains('nav-open');
@@ -2105,15 +2127,19 @@ function executiveDashboard(db, user) {
   const completedCount = (db.tasks || []).filter(t => taskStatusClosedLike(t.status)).length;
   const openCount = (db.tasks || []).filter(t => !taskStatusClosedLike(t.status)).length;
   const overdueCount = (db.tasks || []).filter(isOverdue).length;
-  const blockedCount = (db.tasks || []).filter(t => ['blocked','delayed'].includes(String(t.status || '').toLowerCase())).length;
+  const blockedCount = (db.tasks || []).filter(t => normalizedTaskStatus(t) === 'blocked').length;
+  const delayedCount = (db.tasks || []).filter(t => normalizedTaskStatus(t) === 'delayed').length;
+  const onHoldCount = (db.tasks || []).filter(t => normalizedTaskStatus(t) === 'on hold').length;
   const openApprovals = (db.approvals || []).filter(a => !isClosed(a.status)).length;
   const openDelays = (db.delays || []).filter(d => !isClosed(d.status)).length;
   const completionRate = taskCount ? completedCount / taskCount : 0;
   const kpiCards = [
     `<a class="exec-kpi link-card" href="/tasks?view=open"><span>Open Tasks</span><strong>${openCount}</strong><small>Active task register</small></a>`,
     `<a class="exec-kpi link-card" href="/tasks?view=closed"><span>Closed Tasks</span><strong>${completedCount}</strong><small>${fmtPercent(completionRate)} completion</small></a>`,
-    `<a class="exec-kpi link-card ${overdueCount ? 'danger' : ''}" href="/tasks?view=open"><span>Overdue Tasks</span><strong>${overdueCount}</strong><small>Requires follow-up</small></a>`,
-    `<a class="exec-kpi link-card ${blockedCount ? 'danger' : ''}" href="/tasks?view=open"><span>Blocked / Delayed</span><strong>${blockedCount}</strong><small>Auto delay engine active</small></a>`,
+    `<a class="exec-kpi link-card ${overdueCount ? 'danger' : ''}" href="/tasks?view=overdue"><span>Overdue Tasks</span><strong>${overdueCount}</strong><small>Requires follow-up</small></a>`,
+    `<a class="exec-kpi link-card ${blockedCount ? 'danger' : ''}" href="/tasks?view=blocked"><span>Blocked Tasks</span><strong>${blockedCount}</strong><small>Waiting on blockers</small></a>`,
+    `<a class="exec-kpi link-card ${delayedCount ? 'danger' : ''}" href="/tasks?view=delayed"><span>Delayed Tasks</span><strong>${delayedCount}</strong><small>Requires intervention</small></a>`,
+    `<a class="exec-kpi link-card" href="/tasks?view=onhold"><span>On Hold Tasks</span><strong>${onHoldCount}</strong><small>Temporarily paused</small></a>`,
     `<a class="exec-kpi link-card" href="/approvals"><span>Open Approvals</span><strong>${openApprovals}</strong><small>Decision queue</small></a>`,
     `<a class="exec-kpi link-card ${openDelays ? 'danger' : ''}" href="/delays"><span>Open Delays</span><strong>${openDelays}</strong><small>Project delay register</small></a>`,
     `<a class="exec-kpi link-card" href="/projects"><span>Projects</span><strong>${(db.projects || []).length}</strong><small>Executive watchlist</small></a>`
@@ -2178,6 +2204,8 @@ function standardDashboard(db, user) {
   const overdue = ownedTasks.filter(isOverdue).length;
   const completed = ownedTasks.filter(t => taskStatusClosedLike(t.status)).length;
   const myClosedTasks = completed;
+  const myDelayedTasks = ownedTasks.filter(t => normalizedTaskStatus(t) === 'delayed').length;
+  const myOnHoldTasks = ownedTasks.filter(t => normalizedTaskStatus(t) === 'on hold').length;
   const filesVisible = (db.files || []).filter(f => canSeeTaskFile(db, user, f)).length;
   const today = localDate(new Date(), db);
   const openClock = isTimeClockUser(user) ? openAttendanceRecord(db, user.id) : null;
@@ -2187,7 +2215,7 @@ function standardDashboard(db, user) {
 
   const focusCards = readySteps.concat(openTasks.filter(t => !readySteps.some(r => r.id === t.id))).slice(0, 5).map(t => {
     const project = (db.projects || []).find(p => p.id === t.projectId);
-    return `<article class="task-focus-card"><div><span>${escapeHtml(t.id)}</span>${t.workflowManaged ? pill('Workflow Step', 'info') : pill(t.taskType || 'Task', 'neutral')}</div><h3>${escapeHtml(t.title || '')}</h3><p>${escapeHtml(project ? project.name : (t.projectName || t.projectId || ''))}</p><div class="task-focus-meta"><span>${pill(t.status, statusClass(t.status))}</span><span>Due ${escapeHtml(fmtDate(t.dueDate) || 'Not set')}</span></div><a class="button secondary" href="/tasks?view=open">Open Task</a></article>`;
+    return `<article class="task-focus-card"><div><span>${escapeHtml(t.id)}</span>${t.workflowManaged ? pill('Workflow Step', 'info') : pill(t.taskType || 'Task', 'neutral')}</div><h3>${escapeHtml(t.title || '')}</h3><p>${escapeHtml(project ? project.name : (t.projectName || t.projectId || ''))}</p><div class="task-focus-meta"><span>${pill(t.status, statusClass(t.status))}</span><span>Due ${escapeHtml(fmtDate(t.dueDate) || 'Not set')}</span></div><a class="button secondary" href="${escapeAttr(taskWorkspaceLink(t.id))}">Open Task</a></article>`;
   }).join('') || `<div class="empty-state"><h3>No urgent task assigned</h3><p>Your open work will appear here once a task or workflow step is handed to you.</p></div>`;
 
   const projectCards = myProjects.slice(0, 4).map(p => {
@@ -2211,7 +2239,9 @@ function standardDashboard(db, user) {
     <section class="metrics">
       <a class="metric link-card" href="/tasks?view=open"><span>My Open Tasks</span><strong>${openTasks.length}</strong><small>Assigned to me</small></a>
       <a class="metric link-card" href="/tasks?view=open"><span>Ready Workflow Steps</span><strong>${readySteps.length}</strong><small>Ready for pickup</small></a>
-      <a class="metric link-card" href="/tasks?view=open"><span>My Overdue Tasks</span><strong>${overdue}</strong><small>${completed} completed</small></a>
+      <a class="metric link-card" href="/tasks?view=delayed"><span>My Delayed Tasks</span><strong>${myDelayedTasks}</strong><small>Follow up required</small></a>
+      <a class="metric link-card" href="/tasks?view=onhold"><span>My On Hold Tasks</span><strong>${myOnHoldTasks}</strong><small>Paused assignments</small></a>
+      <a class="metric link-card" href="/tasks?view=overdue"><span>My Overdue Tasks</span><strong>${overdue}</strong><small>${completed} completed</small></a>
       <a class="metric link-card" href="/tasks?view=closed"><span>My Closed Tasks</span><strong>${myClosedTasks}</strong><small>Completed/closed tasks</small></a>
       ${clockMetric}
       ${metric('My Projects', myProjectIds.length, 'Assigned portfolio')}
@@ -2368,11 +2398,11 @@ function chatBoxHtml(db, user, targetType, targetId, label = 'Discussion', custo
 
 
 function workflowStepAddForm(db, project, compact = false) {
-  return `<details class="${compact ? 'workflow-step-add compact' : 'create-box'}"><summary>Add workflow step - Level 5 only</summary><form class="record-form" method="post" action="/workflow/add-step"><input type="hidden" name="projectId" value="${escapeAttr(project.id)}"><label>Step Title / Deliverable<textarea name="title" required placeholder="What should this person complete before handoff?"></textarea></label><label>Assign To${employeeInputHtml(db, 'assignedTo')}</label><label>Priority<select name="priority">${priorityOptionsHtml(project.priority || 'Medium')}</select></label><label>Due Date<input type="date" name="dueDate"></label><label>Next Action<textarea name="nextAction" placeholder="Instruction for this workflow step"></textarea></label><button class="button">Add Step to Workflow</button></form></details>`;
+  return `<details class="${compact ? 'workflow-step-add compact' : 'create-box'}"><summary>Add workflow step - Level 5 only</summary><form class="record-form" method="post" action="/workflow/add-step"><input type="hidden" name="projectId" value="${escapeAttr(project.id)}"><label>Step Title / Deliverable<textarea name="title" required placeholder="What should this person complete before handoff?"></textarea></label><label>Assign To${employeeInputHtml(db, 'assignedTo')}</label><label>Priority<select name="priority">${priorityOptionsHtml(project.priority || 'Medium')}</select></label><label>Due Date<input type="date" name="dueDate"></label><label class="wide">Next Action<textarea name="nextAction" rows="6" placeholder="Instruction for this workflow step"></textarea></label><button class="button">Add Step to Workflow</button></form></details>`;
 }
 
 function workflowStepEditHtml(db, step) {
-  return `<details class="workflow-step-editor"><summary>Edit step ${escapeHtml(step.workflowOrder || '')}: ${escapeHtml(step.title || '')}</summary><form class="record-form" method="post" action="/workflow/update-step"><input type="hidden" name="id" value="${escapeAttr(step.id)}"><label>Step Order<input type="number" min="1" name="workflowOrder" value="${escapeAttr(step.workflowOrder || 1)}"></label><label>Title / Deliverable<textarea name="title" required>${escapeHtml(step.title || '')}</textarea></label><label>Assigned User${employeeInputHtml(db, 'assignedTo', step.assignedTo || '')}</label><label>Priority<select name="priority">${priorityOptionsHtml(step.priority || 'Medium')}</select></label><label>Due Date<input type="date" name="dueDate" value="${escapeAttr(fmtDate(step.dueDate))}"></label><label class="wide">Instruction / Next Action<textarea name="nextAction">${escapeHtml(step.nextAction || '')}</textarea></label><button class="button">Save Workflow Step</button></form>${deleteButton('/tasks/delete', step.id, 'Delete this workflow step?')}</details>`;
+  return `<details class="workflow-step-editor"><summary>Edit step ${escapeHtml(step.workflowOrder || '')}: ${escapeHtml(step.title || '')}</summary><form class="record-form" method="post" action="/workflow/update-step"><input type="hidden" name="id" value="${escapeAttr(step.id)}"><label>Step Order<input type="number" min="1" name="workflowOrder" value="${escapeAttr(step.workflowOrder || 1)}"></label><label>Title / Deliverable<textarea name="title" required>${escapeHtml(step.title || '')}</textarea></label><label>Assigned User${employeeInputHtml(db, 'assignedTo', step.assignedTo || '')}</label><label>Priority<select name="priority">${priorityOptionsHtml(step.priority || 'Medium')}</select></label><label>Due Date<input type="date" name="dueDate" value="${escapeAttr(fmtDate(step.dueDate))}"></label><label class="wide">Instruction / Next Action<textarea name="nextAction" rows="6">${escapeHtml(step.nextAction || '')}</textarea></label><button class="button">Save Workflow Step</button></form>${deleteButton('/tasks/delete', step.id, 'Delete this workflow step?')}</details>`;
 }
 
 function workflowEditorHtml(db, project, user) {
@@ -2465,7 +2495,7 @@ function taskEditForm(task, user, db = null) {
   const completeLabel = task.workflowManaged ? 'Complete & Hand Over' : 'Save Task Update';
   const assigneeField = (!task.workflowManaged || Number(user.clearance || 1) >= 5) ? `<label>Reassign To${employeeInputHtml(db, 'assignedTo', task.assignedTo || '')}</label>` : '';
   const taskTypeField = !task.workflowManaged ? `<label>Task Type<select name="taskType">${taskTypeOptionsHtml(task.taskType || 'General Task')}</select></label>` : '';
-  return `<details><summary>${task.workflowManaged ? 'Work on step' : 'Update task'}</summary><form class="mini-form" method="post" action="/tasks/update"><input type="hidden" name="id" value="${escapeAttr(task.id)}" />${assigneeField}${taskTypeField}<label>Status<select name="status">${workflowStatusOptions(task, user)}</select></label><label>Progress %<input name="progress" type="number" min="0" max="100" value="${Math.round(Number(task.progress || 0) * 100)}" /></label><label class="wide">Work Note / Next Action<input name="nextAction" placeholder="What changed or what should happen next?" value="${escapeAttr(task.nextAction || '')}" /></label><label class="wide">Task Comment / Work Notes<textarea name="comments" rows="3" placeholder="Leave a work comment, handover note, or reason for closure">${escapeHtml(task.comments || task.managerComment || '')}</textarea></label><button>${completeLabel}</button></form>${((task.workflowManaged && user.clearance >= 5) || (!task.workflowManaged && taskAssignableByUser(task, user))) ? deleteButton('/tasks/delete', task.id, 'Delete this task?') : ''}</details>`;
+  return `<details class="task-editor-box" open><summary>${task.workflowManaged ? 'Work on step' : 'Update task'}</summary><form class="mini-form" method="post" action="/tasks/update"><input type="hidden" name="id" value="${escapeAttr(task.id)}" />${assigneeField}${taskTypeField}<label>Status<select name="status">${workflowStatusOptions(task, user)}</select></label><label>Progress %<input name="progress" type="number" min="0" max="100" value="${Math.round(Number(task.progress || 0) * 100)}" /></label><label class="wide">Work Note / Next Action<textarea name="nextAction" rows="7" placeholder="Describe progress, decisions, blockers and the next action in detail...">${escapeHtml(task.nextAction || '')}</textarea></label><label class="wide">Task Comment / Work Notes<textarea name="comments" rows="5" placeholder="Leave a work comment, handover note, or reason for closure">${escapeHtml(task.comments || task.managerComment || '')}</textarea></label><button>${completeLabel}</button></form></details>`;
 }
 
 // File records remain stored in db.files, but all file controls live inside Tasks.
@@ -2531,7 +2561,7 @@ function taskWorkspaceLink(taskId, tab = 'comments') {
 }
 
 function taskDeleteControl(task, user, context = 'list') {
-  const allowed = Number(user.clearance || 1) >= 5 || (!task.workflowManaged && taskAssignableByUser(task, user));
+  const allowed = Number(user.clearance || 1) >= 5;
   if (!allowed) return '';
   const view = taskStatusClosedLike(task.status) ? 'closed' : 'open';
   return `<form class="task-delete-form" method="post" action="/tasks/delete" onsubmit="return confirm('Delete this task permanently? This cannot be undone. Task files will be retained securely, and time logs remain in the audit history.');"><input type="hidden" name="id" value="${escapeAttr(task.id)}"><input type="hidden" name="view" value="${view}"><label class="sr-only" for="delete-reason-${escapeAttr(task.id)}-${context}">Reason for deletion</label><select id="delete-reason-${escapeAttr(task.id)}-${context}" name="reason" aria-label="Reason for deletion"><option value="Created in error">Created in error</option><option value="No longer needed">No longer needed</option><option value="Duplicate task">Duplicate task</option></select><button type="submit" class="button danger-button">Delete Task</button></form>`;
@@ -2545,40 +2575,74 @@ function renderTaskWorkspace(db, user, task, requestedTab = 'comments') {
   const thread = tab === 'files'
     ? `<h2>Task Files</h2><p>These attachments belong only to this task. Authorized task participants can upload and download evidence.</p>${taskFilesHtml(db, user, task, true)}`
     : `<h2>Task Comments</h2><p>Discuss updates and handovers with other participants on this task.</p>${chatBoxHtml(db, user, 'task', task.id, 'Comments', taskWorkspaceLink(task.id, 'comments') + '#chat-task-' + String(task.id).replace(/[^a-zA-Z0-9_-]/g, '-'), true)}`;
-  const back = taskStatusClosedLike(task.status) ? '/tasks?view=closed' : '/tasks?view=open';
-  return page('Task · ' + (task.title || task.id), `<div class="panel task-workspace-page"><div class="task-workspace-heading"><div><a class="link" href="${back}">← Back to ${taskStatusClosedLike(task.status) ? 'Closed' : 'Open'} Tasks</a><h1>${escapeHtml(task.title || 'Task')}</h1><p>${escapeHtml(task.id)} · ${escapeHtml(task.projectName || task.projectId || '')}</p></div>${pill(task.status, statusClass(task.status))}</div>
+  const taskView = taskStatusClosedLike(task.status) ? 'closed' : normalizedTaskStatus(task) === 'on hold' ? 'onhold' : ['delayed','blocked'].includes(normalizedTaskStatus(task)) ? normalizedTaskStatus(task) : 'open';
+  const back = '/tasks?view=' + taskView;
+  return page('Task · ' + (task.title || task.id), `<div class="panel task-workspace-page"><div class="task-workspace-heading"><div><a class="link" href="${back}">← Back to ${taskViewName(taskView)}</a><h1>${escapeHtml(task.title || 'Task')}</h1><p>${escapeHtml(task.id)} · ${escapeHtml(task.projectName || task.projectId || '')}</p></div>${pill(task.status, statusClass(task.status))}</div>
   <div class="task-workspace-summary"><span><b>Assigned to</b>${escapeHtml(task.assignedTo || 'Unassigned')}</span><span><b>Priority</b>${escapeHtml(task.priority || 'Not set')}</span><span><b>Due date</b>${escapeHtml(fmtDate(task.dueDate) || 'Not set')}</span></div>
   <div class="task-workspace-primary">${taskTimerHtml(db, user, task)}${taskEditForm(task, user, db)}${taskDeleteControl(task, user, 'detail')}</div>
   <nav class="task-workspace-tabs" aria-label="Task workspace tabs">${link('comments', 'Comments', commentsCount)}${link('files', 'Files', filesCount)}</nav>
   <section class="task-workspace-panel">${thread}</section></div>`, user);
 }
 
+function taskViewName(view) {
+  return ({open:'Open Tasks',delayed:'Delayed Tasks',onhold:'On Hold Tasks',blocked:'Blocked Tasks',overdue:'Overdue Tasks',closed:'Closed Tasks'})[view] || 'Open Tasks';
+}
+
+function normalizedTaskStatus(task) {
+  const status = String(task.status || '').trim().toLowerCase();
+  return ['onhold', 'on-hold'].includes(status) ? 'on hold' : status;
+}
+
+function taskInView(task, view) {
+  const status = normalizedTaskStatus(task);
+  if (view === 'closed') return taskStatusClosedLike(status);
+  if (view === 'delayed') return !taskStatusClosedLike(status) && status === 'delayed';
+  if (view === 'onhold') return !taskStatusClosedLike(status) && status === 'on hold';
+  if (view === 'blocked') return !taskStatusClosedLike(status) && status === 'blocked';
+  if (view === 'overdue') return isOverdue(task);
+  return !taskStatusClosedLike(status);
+}
+
+function employeeTaskGroups(db, tasks) {
+  const groups = new Map();
+  const users = db.users || [];
+  for (const task of tasks) {
+    const employee = users.find(u => task.assignedUserId && String(u.id) === String(task.assignedUserId))
+      || users.find(u => samePerson(u.displayName, task.assignedTo));
+    const name = (employee && employee.displayName) || String(task.assignedTo || '').trim() || 'Unassigned / Historical';
+    const key = employee ? String(employee.id) : 'legacy:' + name.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { key, name, tasks: [] });
+    groups.get(key).tasks.push(task);
+  }
+  return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
+
 function renderTasks(db, user, requestedView = 'open', message = '') {
   for (const project of db.projects || []) syncProjectAutomation(db, project.id, null, false);
   const tasks = visibleTasks(db, user).sort((a, b) => String(a.projectId || '').localeCompare(String(b.projectId || '')) || Number(a.workflowOrder || 9999) - Number(b.workflowOrder || 9999));
-  const view = String(requestedView || '').toLowerCase() === 'closed' ? 'closed' : 'open';
-  const openTasks = tasks.filter(t => !taskStatusClosedLike(t.status));
-  const closedTasks = tasks.filter(t => taskStatusClosedLike(t.status));
+  const views = ['open','delayed','onhold','blocked','overdue','closed'];
+  const view = views.includes(String(requestedView || '').toLowerCase()) ? String(requestedView).toLowerCase() : 'open';
+  const visible = tasks.filter(t => taskInView(t, view));
+  const isAdmin = Number(user.clearance || 1) >= 5;
   const create = (db.projects || []).length
-    ? `<details class="create-box"><summary>Create Task</summary><p>Every employee can create a normal task. Workflow steps are managed only by Level 5 from the Projects page.</p><form class="form-grid" method="post" action="/tasks/new"><label>Project<select name="projectId">${projectOptionsHtml(db)}</select></label><label>Task Type<select name="taskType">${taskTypeOptionsHtml('General Task')}</select></label><label>Assign To${employeeInputHtml(db, 'assignedTo', isExcludedFromDeliverables(user) ? '' : user.displayName)}</label><label>Priority<select name="priority">${priorityOptionsHtml('Medium')}</select></label><label>Due Date<input type="date" name="dueDate"></label><label>Status<select name="status">${statusOptionsHtml(['Not Started','In Progress','Completed','Blocked','On Hold','Delayed','Closed','Cancelled'], 'Not Started')}</select></label><label class="wide">Task / Deliverable<textarea name="title" required></textarea></label><label class="wide">Instruction / Next Action<textarea name="nextAction"></textarea></label><label class="wide">Task Comment / Work Notes<textarea name="comments" placeholder="Optional comment for this task"></textarea></label><label class="wide">Impact If Delayed<textarea name="impactIfDelayed"></textarea></label><button class="button">Create Task</button></form></details>`
+    ? `<details class="create-box"><summary>Create Task</summary><p>Every employee can create a normal task. Workflow steps are managed only by Level 5 from the Projects page.</p><form class="form-grid" method="post" action="/tasks/new"><label>Project<select name="projectId">${projectOptionsHtml(db)}</select></label><label>Task Type<select name="taskType">${taskTypeOptionsHtml('General Task')}</select></label><label>Assign To${employeeInputHtml(db, 'assignedTo', isExcludedFromDeliverables(user) ? '' : user.displayName)}</label><label>Priority<select name="priority">${priorityOptionsHtml('Medium')}</select></label><label>Due Date<input type="date" name="dueDate"></label><label>Status<select name="status">${statusOptionsHtml(['Not Started','In Progress','On Hold','Completed','Blocked','Delayed','Closed','Cancelled'], 'Not Started')}</select></label><label class="wide">Task / Deliverable<textarea name="title" required></textarea></label><label class="wide">Instruction / Next Action<textarea name="nextAction" rows="6" placeholder="Add clear instructions and expected next steps..."></textarea></label><label class="wide">Task Comment / Work Notes<textarea name="comments" rows="5" placeholder="Optional comment for this task"></textarea></label><label class="wide">Impact If Delayed<textarea name="impactIfDelayed"></textarea></label><button class="button">Create Task</button></form></details>`
     : '<div class="notice muted-notice">Ask a Level 5 administrator to create a project before adding tasks.</div>';
-  const visible = view === 'closed' ? closedTasks : openTasks;
-  const canDelete = task => Number(user.clearance || 1) >= 5 || (!task.workflowManaged && taskAssignableByUser(task, user));
-  const bulk = `<div class="bulk-actions"><form id="bulkTasks" method="post" action="/tasks/delete-selected" onsubmit="return confirm('Delete selected tasks? This cannot be undone and historic time entries will remain.');"><input type="hidden" name="view" value="${view}"><button type="submit" class="button danger-button">Delete selected tasks</button></form><small>Select tasks below. Individual Delete controls remain inside Update Task.</small></div>`;
-  const rows = visible.map(t => {
-    const workflowBadge = t.workflowManaged ? `<br><small>Workflow Step ${escapeHtml(t.workflowOrder || '')} · ${escapeHtml(t.assignedRole || taskRole(db, t.assignedTo))}</small>` : `<br><small>${escapeHtml(t.taskType || 'General Task')}</small>`;
-    const currentMarker = t.workflowManaged && isCurrentWorkflowTask(db, t) && !taskDone(t) ? '<span class="current-step-dot">Current</span>' : '';
-    const taskChat = ''; // Task conversations now live in their own task workspace tab.
-    const taskComments = t.comments || t.managerComment ? `<div class="task-comments"><b>Comments:</b> ${escapeHtml(t.comments || t.managerComment || '')}</div>` : '';
-    const selected = canDelete(t) ? `<input type="checkbox" name="ids" value="${escapeAttr(t.id)}" form="bulkTasks" aria-label="Select task ${escapeAttr(t.id)}">` : '<span class="muted">—</span>';
-    const taskActions = `<div class="task-row-actions"><a class="link" href="${escapeAttr(taskWorkspaceLink(t.id, 'comments'))}">Comments (${chatMessagesFor(db, 'task', t.id).length})</a><a class="link" href="${escapeAttr(taskWorkspaceLink(t.id, 'files'))}">Files (${(db.files || []).filter(f => String(f.taskId || '') === String(t.id) && canSeeTaskFile(db, user, f)).length})</a><a class="link" href="${escapeAttr(taskWorkspaceLink(t.id))}">Open Task</a></div>`;
-    return `<tr class="${isOverdue(t) ? 'overdue-row' : ''} ${view === 'closed' ? 'closed-task-row' : ''}"><td>${selected}</td><td>${escapeHtml(t.id)}${workflowBadge}</td><td><b>${escapeHtml(t.title)}</b> ${currentMarker}<br><small>${escapeHtml(t.nextAction || '')}</small>${taskComments}${taskActions}${taskTimerHtml(db, user, t)}${taskEditForm(t, user, db)}${taskDeleteControl(t, user, 'list')}${taskChat}</td><td>${escapeHtml(t.projectId)}</td><td>${escapeHtml(t.assignedTo || '')}<br><small>${escapeHtml(t.assignedRole || t.role || '')}</small></td><td>${escapeHtml(t.assignedBy || '')}</td><td>${pill(t.priority, priorityClass(t.priority))}</td><td>${pill(t.status, statusClass(t.status))}</td><td>${progressBar(t.progress)}</td><td>${escapeHtml(fmtDate(t.dueDate))}</td><td>${escapeHtml(t.impactIfDelayed || '')}</td></tr>`;
-  }).join('') || '<tr><td colspan="11">No tasks in this view.</td></tr>';
-  const tableHead = '<thead><tr><th>Select</th><th>ID / Type</th><th>Task / Deliverable</th><th>Project</th><th>Owner / Role</th><th>Assigned By</th><th>Priority</th><th>Status</th><th>Progress</th><th>Due</th><th>Impact if Delayed</th></tr></thead>';
-  const tabs = `<div class="task-filter-tabs"><a class="${view === 'open' ? 'active' : ''}" href="/tasks?view=open">Open Tasks (${openTasks.length})</a><a class="${view === 'closed' ? 'active' : ''}" href="/tasks?view=closed">Closed Tasks (${closedTasks.length})</a></div>`;
-  const liveTimerScript = `<script>(function(){function format(ms){const n=Math.floor(Math.max(0,ms)/1000);return String(Math.floor(n/3600)).padStart(2,'0')+':'+String(Math.floor(n%3600/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}function refresh(){document.querySelectorAll('[data-base-ms]').forEach(function(el){let total=Number(el.dataset.baseMs||0);(el.dataset.activeStarts||'').split(',').filter(Boolean).forEach(function(value){const ts=Date.parse(value);if(Number.isFinite(ts))total+=Math.max(0,Date.now()-ts);});el.textContent=format(total);});}refresh();setInterval(refresh,1000);})();</script>`;
+  const bulk = isAdmin ? `<div class="bulk-actions"><form id="bulkTasks" method="post" action="/tasks/delete-selected" onsubmit="return confirm('Delete selected tasks? This cannot be undone and historic time entries will remain.');"><input type="hidden" name="view" value="${view}"><button type="submit" class="button danger-button">Delete selected tasks</button></form><small>Level 5 only. Select task checkboxes to delete records after reviewing them.</small></div>` : '';
+  const tableHead = `<thead><tr>${isAdmin ? '<th class="task-check-col">Select</th>' : ''}<th>Task</th><th>Assigned To</th><th>Project</th><th>Status</th><th>Priority</th><th>Progress</th><th>Due Date</th><th>Details</th></tr></thead>`;
+  const taskRow = t => {
+    const url = escapeAttr(taskWorkspaceLink(t.id));
+    const marker = t.workflowManaged ? `<small>Workflow step ${escapeHtml(t.workflowOrder || '')}</small>` : `<small>${escapeHtml(t.taskType || 'General Task')}</small>`;
+    const select = isAdmin ? `<td><input type="checkbox" name="ids" value="${escapeAttr(t.id)}" form="bulkTasks" aria-label="Select task ${escapeAttr(t.id)}"></td>` : '';
+    return `<tr class="${isOverdue(t) ? 'overdue-row' : ''}">${select}<td class="task-compact-title"><a href="${url}"><b>${escapeHtml(t.title || t.id)}</b></a><small>${escapeHtml(t.id)}</small>${marker}</td><td>${escapeHtml(t.assignedTo || 'Unassigned')}</td><td>${escapeHtml(t.projectName || t.projectId || '')}</td><td>${pill(t.status, statusClass(t.status))}</td><td>${pill(t.priority, priorityClass(t.priority))}</td><td>${progressBar(t.progress)}</td><td>${escapeHtml(fmtDate(t.dueDate) || '—')}</td><td><a class="button secondary task-open-button" href="${url}">Open Task</a></td></tr>`;
+  };
+  const tableFor = list => `<div class="table-wrap compact-task-wrap"><table class="compact-task-table">${tableHead}<tbody>${list.map(taskRow).join('')}</tbody></table></div>`;
+  const records = !visible.length ? '<div class="empty-state"><h3>No tasks in this category</h3><p>Tasks will appear here when their status or due date matches this view.</p></div>'
+    : isAdmin ? `<div class="employee-task-groups">${employeeTaskGroups(db, visible).map(group => `<details class="employee-task-group"><summary><span class="employee-task-group-name">${escapeHtml(group.name)}</span><span class="employee-task-group-meta">${group.tasks.length} task${group.tasks.length === 1 ? '' : 's'} · ${group.tasks.filter(t=>taskStatusClosedLike(t.status)).length} closed</span></summary>${tableFor(group.tasks)}</details>`).join('')}</div>`
+    : tableFor(visible);
+  const tabs = `<nav class="task-filter-tabs category-tabs" aria-label="Task status filters">${views.map(tab => `<a class="${view === tab ? 'active' : ''}" href="/tasks?view=${tab}"${view === tab ? ' aria-current="page"' : ''}>${escapeHtml(taskViewName(tab))} <span>${tasks.filter(t=>taskInView(t,tab)).length}</span></a>`).join('')}</nav>`;
   const alert = message ? `<div class="notice">${escapeHtml(message)}</div>` : '';
-  return page('Tasks', `<div class="panel"><h1>${view === 'closed' ? 'Closed Tasks' : 'Open Tasks'}</h1><p>Only ${view === 'closed' ? 'completed, closed and cancelled' : 'active, pending and blocked'} tasks appear here. Select Closed Tasks to view your task history. Every employee can create tasks.</p>${alert}${tabs}${create}${bulk}<div class="table-wrap"><table>${tableHead}<tbody>${rows}</tbody></table></div>${unassignedFilesHtml(db, user)}</div>${liveTimerScript}`, user);
+  const description = view === 'open' ? 'All unfinished tasks. Choose a category to focus on Delayed, On Hold, Blocked or Overdue work.' : `Only ${taskViewName(view).toLowerCase()} are shown in this view.`;
+  return page('Tasks', `<div class="panel task-register"><div class="section-title-row"><div><h1>${taskViewName(view)}</h1><p>${escapeHtml(description)} Open a task to see its work notes, timer, comments, files, update form and other details.</p></div></div>${alert}${tabs}${create}${bulk}${isAdmin ? '<p class="muted-text">Employee task groups are collapsed by default. Select an employee to see their assigned tasks.</p>' : ''}${records}${unassignedFilesHtml(db, user)}</div>`, user);
 }
 
 
@@ -3595,31 +3659,27 @@ async function renderStorageStatus(db, user, force = false) {
 
 function renderUsers(db, user, message = '') {
   const liveUsers = activeSessionUserIds(db);
-  const rows = db.users.map(u => {
+  const notice = message ? `<div class="notice">${escapeHtml(message)}</div>` : '';
+  const createForm = `<details class="create-box"><summary>Add new employee / user</summary><form class="form-grid user-edit-form" method="post" action="/admin/user-new"><label>Display Name<input name="displayName" list="employeeList" required placeholder="Employee name">${staffDatalistHtml(db, 'employeeList', true)}</label><label>Official Email<input name="email" type="email" required placeholder="name@olutechagro.com"></label><label>Role<input name="role" required placeholder="Job role / responsibility"></label><label>Clearance<select name="clearance">${clearanceSelectOptions(2,5)}</select></label><label>Account Access<select name="accountEnabled"><option value="true" selected>Enabled - can log in</option><option value="false">Disabled - cannot log in</option></select></label><label class="wide">Temporary Password<input type="password" name="password" required placeholder="Set a temporary password"></label><div class="user-admin-actions"><button class="button">Create Employee User</button></div></form></details>`;
+  const cards = (db.users || []).slice().sort((a,b)=>String(a.displayName||'').localeCompare(String(b.displayName||''))).map(u=>{
     const online = liveUsers.has(u.id);
     const accountEnabled = u.accountEnabled !== false;
-    const sessionStatus = online ? pill('Active', 'good') : pill('Inactive', 'bad');
-    const accountStatus = accountEnabled ? pill('Enabled', 'good') : pill('Disabled', 'bad');
-    const today = localDate(new Date(), db);
     const workOpen = isTimeClockUser(u) ? openAttendanceRecord(db, u.id) : null;
-    const workStatusText = isTimeClockUser(u) ? (workOpen ? 'Clocked In' : attendanceDayFlag(db, u.id, today)) : 'Excluded';
-    const workStatus = isTimeClockUser(u) ? pill(workStatusText, attendanceFlagClass(workStatusText)) : pill('Excluded', 'muted');
-    const todayHours = isTimeClockUser(u) ? formatDuration(userDailyAttendanceMs(db, u.id, today)) : 'N/A';
+    const workStatusText = isTimeClockUser(u) ? (workOpen ? 'Clocked In' : attendanceDayFlag(db, u.id, localDate(new Date(), db))) : 'Excluded';
+    const todayHours = isTimeClockUser(u) ? formatDuration(userDailyAttendanceMs(db, u.id, localDate(new Date(), db))) : 'N/A';
     const isAdminAccount = normalizeLoginEmail(u.email || u.username) === `admin@${OFFICIAL_EMAIL_DOMAIN}`;
     const emailField = isAdminAccount
       ? `<label>Official Email<input name="email" type="email" value="${escapeAttr(u.email || u.username || '')}" readonly></label>`
       : `<label>Official Email<input name="email" type="email" value="${escapeAttr(u.email || u.username || '')}" required placeholder="name@olutechagro.com"></label>`;
-    const isCurrentUser = u.id === user.id;
-    const canDeleteUser = !isAdminAccount && !isCurrentUser;
+    const canDeleteUser = !isAdminAccount && u.id !== user.id;
     const deleteUserControl = canDeleteUser
-      ? `<div class="danger-zone"><h4>Delete user</h4><p class="muted">This removes the login account and staff suggestion only. Existing projects, tasks, chats and history stay intact.</p><form method="post" action="/admin/user-delete" onsubmit="return confirm('Delete this user account? Existing tasks and project history will remain.');"><input type="hidden" name="id" value="${escapeAttr(u.id)}"><button class="button danger-button">Delete User</button></form></div>`
-      : `<p class="muted">This protected account cannot be deleted here.</p>`;
-    return `<tr><td><b>${escapeHtml(u.displayName)}</b><br><small>${escapeHtml(u.email || u.username)}</small></td><td>${escapeHtml(u.role)}</td><td>${escapeHtml(clearanceName(u.clearance))}</td><td>${sessionStatus}</td><td>${workStatus}<br><small>${escapeHtml(todayHours)} today</small></td><td>${accountStatus}</td><td>${escapeHtml(u.lastLoginAt ? fmtDate(u.lastLoginAt) : '')}</td><td><details><summary>Edit user</summary><form class="record-form" method="post" action="/admin/user-update"><input type="hidden" name="id" value="${escapeAttr(u.id)}">${emailField}<label>Display Name<input name="displayName" list="employeeList" value="${escapeAttr(u.displayName || '')}" required placeholder="Employee name">${staffDatalistHtml(db, 'employeeList', true)}</label><label>Role<input name="role" value="${escapeAttr(u.role || '')}" placeholder="Job role / responsibility"></label><label>Clearance<select name="clearance">${clearanceSelectOptions(u.clearance, 5)}</select></label><label>Account Access<select name="accountEnabled"><option value="true" ${accountEnabled ? 'selected' : ''}>Enabled - can log in</option><option value="false" ${!accountEnabled ? 'selected' : ''}>Disabled - cannot log in</option></select></label><label class="wide">Change / Reset Password <small>Level 5 only. User will be asked to change it after login.</small><input name="password" type="password" placeholder="Leave blank to keep current password"></label><button class="button">Save User</button></form>${deleteUserControl}</details></td></tr>`;
-  }).join('');
-  const notice = message ? `<div class="notice">${escapeHtml(message)}</div>` : '';
-  const createForm = `<details class="create-box"><summary>Add new employee / user</summary><form class="form-grid" method="post" action="/admin/user-new"><label>Display Name<input name="displayName" list="employeeList" required placeholder="e.g. TUNDE">${staffDatalistHtml(db, 'employeeList', true)}</label><label>Official Email<input name="email" type="email" required placeholder="name@olutechagro.com"></label><label>Role<input name="role" required placeholder="e.g. Export Documentation Officer"></label><label>Clearance<select name="clearance">${clearanceSelectOptions(2, 5)}</select></label><label>Account Access<select name="accountEnabled"><option value="true" selected>Enabled - can log in</option><option value="false">Disabled - cannot log in</option></select></label><label class="wide">Temporary Password<input type="password" name="password" required placeholder="Set a temporary password"></label><button class="button">Create Employee User</button></form><p class="muted">New employees are saved into the internal staff list and will appear as suggestions when assigning projects, workflow steps, tasks, delays, approvals, risks, lessons and other ownership fields.</p></details>`;
-  return page('Users', `<div class="panel"><h1>User, Role & Clearance Management</h1><p>Level 5 can add completely new employees, update users, delete user accounts, set official Olutech Agro email login, role, clearance level and temporary password. Employee fields across the system are type-to-search inputs. Akin and System Administrator remain login/approval accounts but are excluded from task delivery assignments, weekly deliverables reports, and employee scorecards.</p>${notice}${createForm}<div class="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Clearance</th><th>Active Session</th><th>Work Status</th><th>Account Access</th><th>Last Login</th><th>Manage</th></tr></thead><tbody>${rows}</tbody></table></div></div>`, user);
+      ? `<div class="danger-zone"><h4>Delete user account</h4><p>Existing projects, tasks, comments and history remain saved.</p><form method="post" action="/admin/user-delete" onsubmit="return confirm('Delete this user account? Existing tasks and project history will remain.');"><input type="hidden" name="id" value="${escapeAttr(u.id)}"><button class="button danger-button">Delete User</button></form></div>`
+      : `<p class="muted-text">This protected account cannot be deleted here.</p>`;
+    return `<details class="admin-user-entry"><summary><span class="user-admin-identity"><b>${escapeHtml(u.displayName || u.username)}</b><small>${escapeHtml(u.email || u.username)}</small></span><span class="user-admin-pills">${pill(clearanceName(u.clearance), 'info')}${pill(accountEnabled ? 'Enabled' : 'Disabled', accountEnabled ? 'good' : 'bad')}${pill(online ? 'Online' : 'Offline', online ? 'good' : 'neutral')}</span><span class="user-admin-edit-hint">Edit user</span></summary><div class="admin-user-body"><p class="muted-text">${escapeHtml(u.role || 'No role recorded')} · Attendance: ${escapeHtml(workStatusText)} · ${escapeHtml(todayHours)} today · Last login: ${escapeHtml(fmtDate(u.lastLoginAt) || '—')}</p><form class="record-form user-edit-form" method="post" action="/admin/user-update"><input type="hidden" name="id" value="${escapeAttr(u.id)}">${emailField}<label>Display Name<input name="displayName" value="${escapeAttr(u.displayName || '')}" required placeholder="Employee name"></label><label>Role / Job Title<input name="role" value="${escapeAttr(u.role || '')}" placeholder="Job role / responsibility"></label><label>Clearance<select name="clearance">${clearanceSelectOptions(u.clearance, 5)}</select></label><label>Account Access<select name="accountEnabled"><option value="true" ${accountEnabled ? 'selected' : ''}>Enabled - can log in</option><option value="false" ${!accountEnabled ? 'selected' : ''}>Disabled - cannot log in</option></select></label><label class="wide">Change / Reset Password <small>Level 5 only. Leave blank to keep the existing password.</small><input name="password" type="password" placeholder="Enter a temporary password only when resetting"></label><div class="user-admin-actions"><button class="button">Save User Changes</button></div></form>${deleteUserControl}</div></details>`;
+  }).join('') || '<div class="empty-state"><h3>No user accounts yet</h3></div>';
+  return page('Users', `<div class="panel user-management-page"><h1>User, Role & Clearance Management</h1><p>Level 5 administrators can manage employee accounts, roles, clearance levels, and password resets. Select a user to open a full-width edit form. Akin and the System Administrator remain login/approval accounts, but are excluded from deliverable assignments and employee scorecards.</p>${notice}${createForm}<section class="admin-user-groups" aria-label="Employee accounts">${cards}</section></div>`, user);
 }
+
 
 function loginPage(error = '') {
   return page('Login', `<div class="login-screen"><section class="login-card jira-login-card" aria-label="Olutech Agro login"><div class="auth-logo jira-auth-logo"><span class="brand-mark">OA</span><span>OLUTECH AGRO</span></div><h1>Log in to continue</h1><p class="auth-subtitle">Use your official @olutechagro.com email address to access the workspace.</p>${error ? `<div class="error">${escapeHtml(error)}</div>` : ''}<form class="auth-form jira-auth-form" method="post" action="/login"><label class="sr-only" for="login-email">Official email</label><div class="jira-input-row"><input id="login-email" name="email" type="email" autocomplete="username" required placeholder="name@olutechagro.com"><span class="input-edit-icon" aria-hidden="true">✎</span></div><label class="sr-only" for="login-password">Password</label><div class="jira-input-row password-row"><input id="login-password" type="password" name="password" autocomplete="current-password" required placeholder="Enter password"><span class="password-eye" aria-hidden="true">◉</span></div><button class="button login-button">Log in</button></form><div class="auth-divider jira-auth-divider"><span>Secure employee access</span></div><div class="jira-auth-options"><div><b>Official email only</b><span>Access is restricted to Olutech Agro staff accounts.</span></div><div><b>Password protected</b><span>Users can change their passwords after login.</span></div><div><b>Clearance controlled</b><span>Permissions are based on each employee's clearance level.</span></div></div><div class="auth-links"><a href="#" onclick="return false;">Can't log in?</a><span>•</span><a href="#" onclick="return false;">Contact system admin</a></div></section></div>`, null);
@@ -3680,7 +3740,55 @@ function requestUrl(req) {
   return parsed;
 }
 
+// Install assets must load even when the database service is temporarily unavailable.
+// Do not allow arbitrary source files to be served from the project root.
+function servePublicAsset(req, res, pathname) {
+  let relative = null;
+  if (pathname === '/manifest.webmanifest') relative = 'manifest.webmanifest';
+  else if (pathname === '/service-worker.js') relative = 'service-worker.js';
+  else if (pathname.startsWith('/public/')) relative = pathname.slice('/public/'.length);
+  if (relative === null) return false;
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { 'Allow': 'GET, HEAD', 'Cache-Control': 'no-store' });
+    res.end('Method not allowed');
+    return true;
+  }
+  const file = path.resolve(PUBLIC_DIR, relative);
+  if (!file.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('Not found');
+    return true;
+  }
+  const extension = path.extname(file).toLowerCase();
+  const types = {
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.html': 'text/html; charset=utf-8',
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml',
+    '.webmanifest': 'application/manifest+json; charset=utf-8'
+  };
+  const headers = {
+    'Content-Type': types[extension] || 'application/octet-stream',
+    'Content-Length': String(fs.statSync(file).size),
+    'Cache-Control': pathname === '/service-worker.js' ? 'no-store' : 'no-cache',
+    'X-Content-Type-Options': 'nosniff'
+  };
+  if (pathname === '/service-worker.js') headers['Service-Worker-Allowed'] = '/';
+  res.writeHead(200, headers);
+  if (req.method === 'HEAD') res.end();
+  else fs.createReadStream(file).pipe(res);
+  return true;
+}
+
 async function handleRequest(req, res) {
+  let url;
+  try { url = requestUrl(req); }
+  catch (_) { res.writeHead(400); res.end('Invalid request'); return; }
+  let pathname;
+  try { pathname = decodeURIComponent(url.pathname); }
+  catch (_) { res.writeHead(400); res.end('Invalid request path'); return; }
+  if (servePublicAsset(req, res, pathname)) return;
   const db = await loadDb();
   let maintenanceChanged = false;
   maintenanceChanged = syncSessionActivity(db) || maintenanceChanged;
@@ -3688,18 +3796,10 @@ async function handleRequest(req, res) {
   // using the exact scheduled checkout time even if this request arrives later.
   maintenanceChanged = autoClockOutAttendance(db) || maintenanceChanged;
   if (maintenanceChanged) await saveDb(db);
-  const url = requestUrl(req);
-  const pathname = decodeURIComponent(url.pathname);
 
   try {
-    if (pathname.startsWith('/public/')) {
-      const file = path.join(ROOT, pathname);
-      if (!file.startsWith(path.join(ROOT, 'public')) || !fs.existsSync(file)) return notFound(res, null);
-      const ext = path.extname(file).toLowerCase();
-      const type = ext === '.css' ? 'text/css; charset=utf-8' : ext === '.js' ? 'application/javascript; charset=utf-8' : 'application/octet-stream';
-      res.writeHead(200, { 'Content-Type': type });
-      fs.createReadStream(file).pipe(res);
-      return;
+    if (req.method === 'GET' && pathname === '/install') {
+      return send(res, 200, page('Install Desktop App', renderInstallGuide(), currentUser(req, db)), { 'Cache-Control': 'private, no-store' });
     }
 
     // Removed modules are disabled, but their historical data is never deleted.
@@ -4248,15 +4348,14 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST' && pathname === '/tasks/delete-selected') {
-      const user = requireLogin(req, res, db); if (!user) return;
+      const user = requireClearance(req, res, db, 5); if (!user) return;
       const form = await parseUrlEncodedMany(req);
       const ids = [...new Set(form.getAll('ids').map(cleanText).filter(Boolean))];
       const view = form.get('view') === 'closed' ? 'closed' : 'open';
       if (!ids.length) return send(res, 400, renderTasks(db, user, view, 'Select at least one task to delete.'));
       const selected = ids.map(id => (db.tasks || []).find(t => t.id === id));
       if (selected.some(t => !t)) return send(res, 400, renderTasks(db, user, view, 'Some selected tasks no longer exist. Refresh the page.'));
-      if (selected.some(t => (t.workflowManaged && Number(user.clearance || 1) < 5) || (!t.workflowManaged && !taskAssignableByUser(t, user)))) return send(res, 403, renderTasks(db, user, view, 'You do not have permission to delete one or more selected tasks.'));
-      const now = new Date();
+            const now = new Date();
       for (const id of ids) stopTaskTimersForTask(db, id, now);
       const removedSet = new Set(ids);
       db.tasks = db.tasks.filter(t => !removedSet.has(t.id));
@@ -4268,16 +4367,10 @@ async function handleRequest(req, res) {
     }
 
     if (req.method === 'POST' && pathname === '/tasks/delete') {
-      const user = requireLogin(req, res, db); if (!user) return;
+      const user = requireClearance(req, res, db, 5); if (!user) return;
       const form = await parseUrlEncoded(req);
       const task = db.tasks.find(t => t.id === form.id);
       if (!task) return redirect(res, '/tasks');
-      if (task.workflowManaged && Number(user.clearance) < 5) {
-        return send(res, 403, page('Workflow control restricted', '<div class="panel"><h1>Workflow step deletion requires Level 5.</h1><p>Only Level 5 can change workflow structure.</p><p><a class="button" href="/tasks">Back to tasks</a></p></div>', user));
-      }
-      if (!task.workflowManaged && !taskAssignableByUser(task, user) && Number(user.clearance) < 5) {
-        return send(res, 403, page('Access restricted', '<div class="panel"><h1>You can only delete tasks assigned to you or assigned by you.</h1></div>', user));
-      }
       stopTaskTimersForTask(db, form.id);
       const removed = removeById(db, 'tasks', form.id);
       if (removed) {
