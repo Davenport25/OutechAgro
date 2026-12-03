@@ -1472,6 +1472,160 @@ function page(title, body, user) {
   <link rel="stylesheet" href="/public/interface.css" />
   <link rel="stylesheet" href="/public/pwa.css" />
   <link rel="stylesheet" href="/public/management-updates.css" />
+  <!-- Critical task workspace layout: intentionally last so an outdated auxiliary CSS file cannot break task controls. -->
+  <style>
+    .task-workspace-page,
+    .task-workspace-page * { box-sizing: border-box; }
+    .task-workspace-page { min-width: 0; max-width: 100%; }
+    .task-workspace-page .task-workspace-heading > div,
+    .task-workspace-page .task-workspace-summary > *,
+    .task-workspace-page .task-workspace-primary > * { min-width: 0; }
+    .task-workspace-page .task-workspace-heading h1 { overflow-wrap: anywhere; }
+    .task-workspace-page .task-workspace-primary {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-areas: "details progress" "timer delete";
+      gap: 18px;
+      align-items: start;
+      width: 100%;
+      max-width: 100%;
+      margin: 20px 0 24px;
+    }
+    .task-workspace-page .task-workspace-primary > * {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      margin: 0;
+      flex: none;
+    }
+    .task-workspace-page .task-workspace-primary > .task-details-editor { grid-area: details; }
+    .task-workspace-page .task-workspace-primary > .task-editor-box { grid-area: progress; }
+    .task-workspace-page .task-workspace-primary > .task-timer { grid-area: timer; }
+    .task-workspace-page .task-workspace-primary > .task-delete-form { grid-area: delete; }
+    .task-workspace-page .task-workspace-primary > .muted { grid-area: progress; }
+    .task-workspace-page .task-workspace-primary > .task-details-editor,
+    .task-workspace-page .task-workspace-primary > .task-editor-box,
+    .task-workspace-page .task-workspace-primary > .task-timer,
+    .task-workspace-page .task-workspace-primary > .task-delete-form {
+      padding: 20px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--panel);
+      box-shadow: 0 1px 3px rgba(20, 52, 40, .04);
+    }
+    .task-workspace-page .task-workspace-primary > .task-details-editor,
+    .task-workspace-page .task-workspace-primary > .task-editor-box { overflow: hidden; }
+    .task-workspace-page .task-workspace-primary .task-editor-heading { margin-bottom: 14px; }
+    .task-workspace-page .task-workspace-primary .task-editor-box > summary {
+      font-size: 16px;
+      line-height: 1.5;
+    }
+    .task-workspace-page .task-workspace-primary .mini-form {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: 100%;
+      max-width: 100%;
+      margin: 12px 0 0;
+      padding: 0;
+      gap: 14px;
+      border: none;
+      background: transparent;
+      align-items: start;
+    }
+    .task-workspace-page .task-workspace-primary .task-details-form {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .task-workspace-page .task-workspace-primary .mini-form > label,
+    .task-workspace-page .task-workspace-primary .mini-form > div {
+      min-width: 0;
+      max-width: 100%;
+    }
+    .task-workspace-page .task-workspace-primary .mini-form > .wide,
+    .task-workspace-page .task-workspace-primary .mini-form > .task-description-field,
+    .task-workspace-page .task-workspace-primary .mini-form > button {
+      grid-column: 1 / -1;
+    }
+    .task-workspace-page .task-workspace-primary .mini-form input:not([type="hidden"]),
+    .task-workspace-page .task-workspace-primary .mini-form select,
+    .task-workspace-page .task-workspace-primary .mini-form textarea {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      font-size: 14px;
+      padding: 10px 12px;
+    }
+    .task-workspace-page .task-workspace-primary .mini-form textarea {
+      line-height: 1.5;
+      resize: vertical;
+      overflow-wrap: anywhere;
+    }
+    .task-workspace-page .task-workspace-primary .task-due-date-field { width: 100%; max-width: 270px; }
+    .task-workspace-page .task-workspace-primary .mini-form button {
+      width: auto;
+      min-width: 150px;
+      max-width: 100%;
+      justify-self: start;
+    }
+    .task-workspace-page .task-workspace-primary .task-timer .table-wrap { max-width: 100%; overflow-x: auto; }
+    .task-workspace-page .task-workspace-primary > .task-delete-form {
+      display: block;
+      border-color: var(--line);
+      background: var(--ui-soft, var(--panel));
+    }
+    .task-workspace-page .task-delete-heading { margin-bottom: 12px; }
+    .task-workspace-page .task-delete-heading strong { display: block; font-size: 14px; margin-bottom: 4px; }
+    .task-workspace-page .task-delete-heading small { color: var(--muted); display: block; line-height: 1.5; }
+    .task-workspace-page .task-delete-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .task-workspace-page .task-delete-actions select {
+      display: block;
+      flex: 1 1 170px;
+      min-width: 0;
+      width: auto;
+      max-width: none;
+      min-height: 42px;
+      margin: 0;
+    }
+    .task-workspace-page .task-delete-actions button {
+      flex: 0 0 auto;
+      width: auto;
+      min-width: 135px;
+      max-width: 100%;
+      min-height: 42px;
+      margin: 0;
+      white-space: nowrap;
+    }
+    @media (max-width: 1000px) {
+      .task-workspace-page .task-workspace-primary {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "details" "progress" "timer" "delete";
+      }
+      .task-workspace-page .task-workspace-primary > .task-delete-form { max-width: 100%; }
+    }
+    @media (max-width: 580px) {
+      .task-workspace-page .task-workspace-primary { gap: 12px; }
+      .task-workspace-page .task-workspace-primary > .task-details-editor,
+      .task-workspace-page .task-workspace-primary > .task-editor-box,
+      .task-workspace-page .task-workspace-primary > .task-timer,
+      .task-workspace-page .task-workspace-primary > .task-delete-form { padding: 15px; }
+      .task-workspace-page .task-workspace-primary .mini-form {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+      }
+      .task-workspace-page .task-workspace-primary .mini-form > * { grid-column: 1 / -1; }
+      .task-workspace-page .task-workspace-primary .task-due-date-field { max-width: none; }
+      .task-workspace-page .task-workspace-primary .mini-form button { width: 100%; }
+      .task-workspace-page .task-delete-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+      .task-workspace-page .task-delete-actions select,
+      .task-workspace-page .task-delete-actions button { width: 100%; min-width: 0; }
+    }
+  </style>
 </head>
 <body class="${user ? 'app-page' : 'auth-page'}">
   <header class="topbar">
@@ -2594,7 +2748,7 @@ function taskDeleteControl(task, user, context = 'list') {
   const allowed = Number(user.clearance || 1) >= 5;
   if (!allowed) return '';
   const view = taskStatusClosedLike(task.status) ? 'closed' : 'open';
-  return `<form class="task-delete-form" method="post" action="/tasks/delete" onsubmit="return confirm('Delete this task permanently? This cannot be undone. Task files will be retained securely, and time logs remain in the audit history.');"><input type="hidden" name="id" value="${escapeAttr(task.id)}"><input type="hidden" name="view" value="${view}"><label class="sr-only" for="delete-reason-${escapeAttr(task.id)}-${context}">Reason for deletion</label><select id="delete-reason-${escapeAttr(task.id)}-${context}" name="reason" aria-label="Reason for deletion"><option value="Created in error">Created in error</option><option value="No longer needed">No longer needed</option><option value="Duplicate task">Duplicate task</option></select><button type="submit" class="button danger-button">Delete Task</button></form>`;
+  return `<form class="task-delete-form" method="post" action="/tasks/delete" onsubmit="return confirm('Delete this task permanently? This cannot be undone. Task files will be retained securely, and time logs remain in the audit history.');"><input type="hidden" name="id" value="${escapeAttr(task.id)}"><input type="hidden" name="view" value="${view}"><div class="task-delete-heading"><strong>Delete task</strong><small>This permanently removes the task. Select a reason to continue.</small></div><div class="task-delete-actions"><label class="sr-only" for="delete-reason-${escapeAttr(task.id)}-${context}">Reason for deletion</label><select id="delete-reason-${escapeAttr(task.id)}-${context}" name="reason" aria-label="Reason for deletion"><option value="Created in error">Created in error</option><option value="No longer needed">No longer needed</option><option value="Duplicate task">Duplicate task</option></select><button type="submit" class="button danger-button">Delete Task</button></div></form>`;
 }
 
 function renderTaskWorkspace(db, user, task, requestedTab = 'comments') {
