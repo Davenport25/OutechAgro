@@ -1705,6 +1705,14 @@ function taskAssignableByUser(task, user) {
   return task.assignedUserId === user.id || task.assignedByUserId === user.id || samePerson(task.assignedTo, user.displayName) || samePerson(task.assignedBy, user.displayName);
 }
 
+// Description is owned by the task creator, regardless of clearance or assignee.
+// Existing imported tasks may only have the legacy assignedBy display name.
+function taskDescriptionEditableByUser(task, user) {
+  if (!task || !user) return false;
+  if (task.assignedByUserId) return String(task.assignedByUserId) === String(user.id);
+  return Boolean(task.assignedBy && samePerson(task.assignedBy, user.displayName));
+}
+
 // In-app task notifications are stored in the same database as tasks.
 // Names can change; recipient and actor IDs are the authoritative identities.
 function taskEventRecipient(db, task, kind) {
@@ -2398,17 +2406,20 @@ function chatBoxHtml(db, user, targetType, targetId, label = 'Discussion', custo
 
 
 function workflowStepAddForm(db, project, compact = false) {
-  return `<details class="${compact ? 'workflow-step-add compact' : 'create-box'}"><summary>Add workflow step - Level 5 only</summary><form class="record-form" method="post" action="/workflow/add-step"><input type="hidden" name="projectId" value="${escapeAttr(project.id)}"><label>Step Title / Deliverable<textarea name="title" required placeholder="What should this person complete before handoff?"></textarea></label><label>Assign To${employeeInputHtml(db, 'assignedTo')}</label><label>Priority<select name="priority">${priorityOptionsHtml(project.priority || 'Medium')}</select></label><label>Due Date<input type="date" name="dueDate"></label><label class="wide">Next Action<textarea name="nextAction" rows="6" placeholder="Instruction for this workflow step"></textarea></label><button class="button">Add Step to Workflow</button></form></details>`;
+  return `<details class="${compact ? 'workflow-step-add compact' : 'create-box'}"><summary>Add workflow step - Level 5 only</summary><form class="record-form" method="post" action="/workflow/add-step"><input type="hidden" name="projectId" value="${escapeAttr(project.id)}"><label>Step Title / Deliverable<textarea name="title" required placeholder="What should this person complete before handoff?"></textarea></label><label>Assign To${employeeInputHtml(db, 'assignedTo')}</label><label>Priority<select name="priority">${priorityOptionsHtml(project.priority || 'Medium')}</select></label><label>Due Date<input type="date" name="dueDate"></label><label class="wide">Description<textarea name="nextAction" rows="6" placeholder="Describe the required work for this step"></textarea></label><button class="button">Add Step to Workflow</button></form></details>`;
 }
 
-function workflowStepEditHtml(db, step) {
-  return `<details class="workflow-step-editor"><summary>Edit step ${escapeHtml(step.workflowOrder || '')}: ${escapeHtml(step.title || '')}</summary><form class="record-form" method="post" action="/workflow/update-step"><input type="hidden" name="id" value="${escapeAttr(step.id)}"><label>Step Order<input type="number" min="1" name="workflowOrder" value="${escapeAttr(step.workflowOrder || 1)}"></label><label>Title / Deliverable<textarea name="title" required>${escapeHtml(step.title || '')}</textarea></label><label>Assigned User${employeeInputHtml(db, 'assignedTo', step.assignedTo || '')}</label><label>Priority<select name="priority">${priorityOptionsHtml(step.priority || 'Medium')}</select></label><label>Due Date<input type="date" name="dueDate" value="${escapeAttr(fmtDate(step.dueDate))}"></label><label class="wide">Instruction / Next Action<textarea name="nextAction" rows="6">${escapeHtml(step.nextAction || '')}</textarea></label><button class="button">Save Workflow Step</button></form>${deleteButton('/tasks/delete', step.id, 'Delete this workflow step?')}</details>`;
+function workflowStepEditHtml(db, step, user) {
+  const descriptionField = taskDescriptionEditableByUser(step, user)
+    ? `<label class="wide">Description<textarea name="nextAction" rows="6">${escapeHtml(step.nextAction || '')}</textarea></label>`
+    : `<div class="wide task-description-readonly"><b>Description</b><p style="white-space:pre-wrap">${escapeHtml(step.nextAction || 'No description provided.')}</p><small>Only the task creator can edit this description.</small></div>`;
+  return `<details class="workflow-step-editor"><summary>Edit step ${escapeHtml(step.workflowOrder || '')}: ${escapeHtml(step.title || '')}</summary><form class="record-form" method="post" action="/workflow/update-step"><input type="hidden" name="id" value="${escapeAttr(step.id)}"><label>Step Order<input type="number" min="1" name="workflowOrder" value="${escapeAttr(step.workflowOrder || 1)}"></label><label>Title / Deliverable<textarea name="title" required>${escapeHtml(step.title || '')}</textarea></label><label>Assigned User${employeeInputHtml(db, 'assignedTo', step.assignedTo || '')}</label><label>Priority<select name="priority">${priorityOptionsHtml(step.priority || 'Medium')}</select></label><label>Due Date<input type="date" name="dueDate" value="${escapeAttr(fmtDate(step.dueDate))}"></label>${descriptionField}<button class="button">Save Workflow Step</button></form>${deleteButton('/tasks/delete', step.id, 'Delete this workflow step?')}</details>`;
 }
 
 function workflowEditorHtml(db, project, user) {
   if (Number(user.clearance || 1) < 5) return '';
   const steps = workflowTasks(db, project.id);
-  const rows = steps.length ? steps.map(step => workflowStepEditHtml(db, step)).join('') : '<p class="muted-text">No workflow steps yet. Add one below.</p>';
+  const rows = steps.length ? steps.map(step => workflowStepEditHtml(db, step, user)).join('') : '<p class="muted-text">No workflow steps yet. Add one below.</p>';
   return `<details class="workflow-editor-box"><summary>Workflow editor - Level 5 only</summary><p>Edit saved workflow steps, reassign owners, change phases, or add more steps after the project has been saved. Project progress and handoff state will recalculate automatically.</p>${rows}${workflowStepAddForm(db, project, true)}</details>`;
 }
 
@@ -2485,6 +2496,25 @@ function taskTimerHtml(db, user, task) {
   return `<div class="task-timer"><b>Task Timer</b><span class="task-timer-counter" data-base-ms="${stoppedMs}" data-active-starts="${escapeAttr(runningStarts)}">${escapeHtml(formatDuration(stoppedMs))}</span><small>Team total · Your completed time: ${escapeHtml(formatDuration(ownStoppedMs))}</small>${button}${logs ? `<details><summary>View time entries (${Number(user.clearance || 1) >= 5 ? entries.length : own.length})</summary><div class="table-wrap"><table class="timer-log-table"><thead><tr><th>Employee</th><th>Started</th><th>Stopped</th><th>Time</th></tr></thead><tbody>${logs}</tbody></table></div></details>` : ''}</div>`;
 }
 
+// The task details panel is independent of task progress/workflow state.
+// It is available on EVERY existing and new task, including waiting and closed tasks.
+// Keep nextAction as the storage key so historical descriptions need no database reset.
+function taskDetailsForm(task, user) {
+  const canEdit = taskAssignableByUser(task, user);
+  const canEditDescription = taskDescriptionEditableByUser(task, user);
+  const descriptionField = canEditDescription
+    ? `<label class="wide">Description<textarea name="nextAction" rows="7" placeholder="Describe the task and expected deliverable...">${escapeHtml(task.nextAction || '')}</textarea></label>`
+    : `<div class="wide task-description-readonly"><b>Description</b><p style="white-space:pre-wrap">${escapeHtml(task.nextAction || 'No description provided.')}</p><small>Only the task creator can edit this description.</small></div>`;
+  const dateField = canEdit
+    ? `<label>Due Date<input name="dueDate" type="date" value="${escapeAttr(fmtDate(task.dueDate))}" /></label>`
+    : `<div><b>Due Date</b><p>${escapeHtml(fmtDate(task.dueDate) || 'Not set')}</p></div>`;
+  const fields = `${dateField}${descriptionField}`;
+  const content = canEdit
+    ? `<form class="mini-form" method="post" action="/tasks/details"><input type="hidden" name="id" value="${escapeAttr(task.id)}" />${fields}<button type="submit">Save Task Details</button></form>`
+    : `<div class="mini-form">${fields}</div>`;
+  return `<section class="task-details-editor"><h2>Task Details</h2><p class="muted-text">The due date may be revised after creation, including for completed or waiting tasks. Only the original creator can change the description.</p>${content}</section>`;
+}
+
 function taskEditForm(task, user, db = null) {
   const canEdit = taskAssignableByUser(task, user);
   const isCurrent = db ? isCurrentWorkflowTask(db, task) : true;
@@ -2495,7 +2525,7 @@ function taskEditForm(task, user, db = null) {
   const completeLabel = task.workflowManaged ? 'Complete & Hand Over' : 'Save Task Update';
   const assigneeField = (!task.workflowManaged || Number(user.clearance || 1) >= 5) ? `<label>Reassign To${employeeInputHtml(db, 'assignedTo', task.assignedTo || '')}</label>` : '';
   const taskTypeField = !task.workflowManaged ? `<label>Task Type<select name="taskType">${taskTypeOptionsHtml(task.taskType || 'General Task')}</select></label>` : '';
-  return `<details class="task-editor-box" open><summary>${task.workflowManaged ? 'Work on step' : 'Update task'}</summary><form class="mini-form" method="post" action="/tasks/update"><input type="hidden" name="id" value="${escapeAttr(task.id)}" />${assigneeField}${taskTypeField}<label>Status<select name="status">${workflowStatusOptions(task, user)}</select></label><label>Progress %<input name="progress" type="number" min="0" max="100" value="${Math.round(Number(task.progress || 0) * 100)}" /></label><label class="wide">Work Note / Next Action<textarea name="nextAction" rows="7" placeholder="Describe progress, decisions, blockers and the next action in detail...">${escapeHtml(task.nextAction || '')}</textarea></label><label class="wide">Task Comment / Work Notes<textarea name="comments" rows="5" placeholder="Leave a work comment, handover note, or reason for closure">${escapeHtml(task.comments || task.managerComment || '')}</textarea></label><button>${completeLabel}</button></form></details>`;
+  return `<details class="task-editor-box" open><summary>${task.workflowManaged ? 'Work on step' : 'Update task'}</summary><form class="mini-form" method="post" action="/tasks/update"><input type="hidden" name="id" value="${escapeAttr(task.id)}" />${assigneeField}${taskTypeField}<label>Status<select name="status">${workflowStatusOptions(task, user)}</select></label><label>Progress %<input name="progress" type="number" min="0" max="100" value="${Math.round(Number(task.progress || 0) * 100)}" /></label><label class="wide">Progress Update / Comment<textarea name="comments" rows="5" placeholder="Leave a progress update, handover comment, or reason for closure">${escapeHtml(task.comments || task.managerComment || '')}</textarea></label><button>${completeLabel}</button></form></details>`;
 }
 
 // File records remain stored in db.files, but all file controls live inside Tasks.
@@ -2579,7 +2609,7 @@ function renderTaskWorkspace(db, user, task, requestedTab = 'comments') {
   const back = '/tasks?view=' + taskView;
   return page('Task · ' + (task.title || task.id), `<div class="panel task-workspace-page"><div class="task-workspace-heading"><div><a class="link" href="${back}">← Back to ${taskViewName(taskView)}</a><h1>${escapeHtml(task.title || 'Task')}</h1><p>${escapeHtml(task.id)} · ${escapeHtml(task.projectName || task.projectId || '')}</p></div>${pill(task.status, statusClass(task.status))}</div>
   <div class="task-workspace-summary"><span><b>Assigned to</b>${escapeHtml(task.assignedTo || 'Unassigned')}</span><span><b>Priority</b>${escapeHtml(task.priority || 'Not set')}</span><span><b>Due date</b>${escapeHtml(fmtDate(task.dueDate) || 'Not set')}</span></div>
-  <div class="task-workspace-primary">${taskTimerHtml(db, user, task)}${taskEditForm(task, user, db)}${taskDeleteControl(task, user, 'detail')}</div>
+  <div class="task-workspace-primary">${taskDetailsForm(task, user)}${taskTimerHtml(db, user, task)}${taskEditForm(task, user, db)}${taskDeleteControl(task, user, 'detail')}</div>
   <nav class="task-workspace-tabs" aria-label="Task workspace tabs">${link('comments', 'Comments', commentsCount)}${link('files', 'Files', filesCount)}</nav>
   <section class="task-workspace-panel">${thread}</section></div>`, user);
 }
@@ -2625,7 +2655,7 @@ function renderTasks(db, user, requestedView = 'open', message = '') {
   const visible = tasks.filter(t => taskInView(t, view));
   const isAdmin = Number(user.clearance || 1) >= 5;
   const create = (db.projects || []).length
-    ? `<details class="create-box"><summary>Create Task</summary><p>Every employee can create a normal task. Workflow steps are managed only by Level 5 from the Projects page.</p><form class="form-grid" method="post" action="/tasks/new"><label>Project<select name="projectId">${projectOptionsHtml(db)}</select></label><label>Task Type<select name="taskType">${taskTypeOptionsHtml('General Task')}</select></label><label>Assign To${employeeInputHtml(db, 'assignedTo', isExcludedFromDeliverables(user) ? '' : user.displayName)}</label><label>Priority<select name="priority">${priorityOptionsHtml('Medium')}</select></label><label>Due Date<input type="date" name="dueDate"></label><label>Status<select name="status">${statusOptionsHtml(['Not Started','In Progress','On Hold','Completed','Blocked','Delayed','Closed','Cancelled'], 'Not Started')}</select></label><label class="wide">Task / Deliverable<textarea name="title" required></textarea></label><label class="wide">Instruction / Next Action<textarea name="nextAction" rows="6" placeholder="Add clear instructions and expected next steps..."></textarea></label><label class="wide">Task Comment / Work Notes<textarea name="comments" rows="5" placeholder="Optional comment for this task"></textarea></label><label class="wide">Impact If Delayed<textarea name="impactIfDelayed"></textarea></label><button class="button">Create Task</button></form></details>`
+    ? `<details class="create-box"><summary>Create Task</summary><p>Every employee can create a normal task. Workflow steps are managed only by Level 5 from the Projects page.</p><form class="form-grid" method="post" action="/tasks/new"><label>Project<select name="projectId">${projectOptionsHtml(db)}</select></label><label>Task Type<select name="taskType">${taskTypeOptionsHtml('General Task')}</select></label><label>Assign To${employeeInputHtml(db, 'assignedTo', isExcludedFromDeliverables(user) ? '' : user.displayName)}</label><label>Priority<select name="priority">${priorityOptionsHtml('Medium')}</select></label><label>Due Date<input type="date" name="dueDate"></label><label>Status<select name="status">${statusOptionsHtml(['Not Started','In Progress','On Hold','Completed','Blocked','Delayed','Closed','Cancelled'], 'Not Started')}</select></label><label class="wide">Task / Deliverable<textarea name="title" required></textarea></label><label class="wide">Description<textarea name="nextAction" rows="6" placeholder="Describe the task, requirements and expected deliverable..."></textarea></label><label class="wide">Progress Update / Comment<textarea name="comments" rows="5" placeholder="Optional progress comment for this task"></textarea></label><label class="wide">Impact If Delayed<textarea name="impactIfDelayed"></textarea></label><button class="button">Create Task</button></form></details>`
     : '<div class="notice muted-notice">Ask a Level 5 administrator to create a project before adding tasks.</div>';
   const bulk = isAdmin ? `<div class="bulk-actions"><form id="bulkTasks" method="post" action="/tasks/delete-selected" onsubmit="return confirm('Delete selected tasks? This cannot be undone and historic time entries will remain.');"><input type="hidden" name="view" value="${view}"><button type="submit" class="button danger-button">Delete selected tasks</button></form><small>Level 5 only. Select task checkboxes to delete records after reviewing them.</small></div>` : '';
   const tableHead = `<thead><tr>${isAdmin ? '<th class="task-check-col">Select</th>' : ''}<th>Task</th><th>Assigned To</th><th>Project</th><th>Status</th><th>Priority</th><th>Progress</th><th>Due Date</th><th>Details</th></tr></thead>`;
@@ -2642,7 +2672,7 @@ function renderTasks(db, user, requestedView = 'open', message = '') {
   const tabs = `<nav class="task-filter-tabs category-tabs" aria-label="Task status filters">${views.map(tab => `<a class="${view === tab ? 'active' : ''}" href="/tasks?view=${tab}"${view === tab ? ' aria-current="page"' : ''}>${escapeHtml(taskViewName(tab))} <span>${tasks.filter(t=>taskInView(t,tab)).length}</span></a>`).join('')}</nav>`;
   const alert = message ? `<div class="notice">${escapeHtml(message)}</div>` : '';
   const description = view === 'open' ? 'All unfinished tasks. Choose a category to focus on Delayed, On Hold, Blocked or Overdue work.' : `Only ${taskViewName(view).toLowerCase()} are shown in this view.`;
-  return page('Tasks', `<div class="panel task-register"><div class="section-title-row"><div><h1>${taskViewName(view)}</h1><p>${escapeHtml(description)} Open a task to see its work notes, timer, comments, files, update form and other details.</p></div></div>${alert}${tabs}${create}${bulk}${isAdmin ? '<p class="muted-text">Employee task groups are collapsed by default. Select an employee to see their assigned tasks.</p>' : ''}${records}${unassignedFilesHtml(db, user)}</div>`, user);
+  return page('Tasks', `<div class="panel task-register"><div class="section-title-row"><div><h1>${taskViewName(view)}</h1><p>${escapeHtml(description)} Open any task to see its description, edit its due date (if authorized), and access its progress, comments, files, and timer.</p></div></div>${alert}${tabs}${create}${bulk}${isAdmin ? '<p class="muted-text">Employee task groups are collapsed by default. Select an employee to see their assigned tasks.</p>' : ''}${records}${unassignedFilesHtml(db, user)}</div>`, user);
 }
 
 
@@ -2663,7 +2693,7 @@ function renderWeeklyReports(db, user, url) {
   const summaries = report.people.map(person => `<tr><td><b>${escapeHtml(person.name)}</b><br><small>${escapeHtml(person.role || '')}</small></td><td>${person.assigned}</td><td>${person.due}</td><td>${person.completed}</td><td>${person.open}</td><td>${person.overdue}</td><td>${person.blocked}</td><td>${formatHours(person.hoursMs)} h</td><td>${person.completionRate}%</td></tr>`).join('') || '<tr><td colspan="9">No employees or deliverables found for this selection.</td></tr>';
   const safeReportLink = value => { try { const target = new URL(String(value)); return ['http:', 'https:'].includes(target.protocol) ? target.href : ''; } catch (_) { return ''; } };
   const detailSections = report.people.map(person => {
-    const rows = person.tasks.map(task => `<tr><td><b>${escapeHtml(task.title)}</b><br><small>${escapeHtml(task.id)} · ${escapeHtml(task.project)}</small>${task.nextAction ? `<br><small>Next: ${escapeHtml(task.nextAction)}</small>` : ''}</td><td>${escapeHtml(task.status)}</td><td>${escapeHtml(prettyDate(task.dueDate))}</td><td>${task.doneWeek ? 'Yes' : '—'}</td><td>${formatHours(task.timeMs)} h</td><td>${safeReportLink(task.evidenceLink) ? `<a href="${escapeAttr(safeReportLink(task.evidenceLink))}" target="_blank" rel="noopener noreferrer">Evidence</a>` : '—'}</td></tr>`).join('') || '<tr><td colspan="6">No deliverables recorded for the selected week.</td></tr>';
+    const rows = person.tasks.map(task => `<tr><td><b>${escapeHtml(task.title)}</b><br><small>${escapeHtml(task.id)} · ${escapeHtml(task.project)}</small>${task.nextAction ? `<br><small>Description: ${escapeHtml(task.nextAction)}</small>` : ''}</td><td>${escapeHtml(task.status)}</td><td>${escapeHtml(prettyDate(task.dueDate))}</td><td>${task.doneWeek ? 'Yes' : '—'}</td><td>${formatHours(task.timeMs)} h</td><td>${safeReportLink(task.evidenceLink) ? `<a href="${escapeAttr(safeReportLink(task.evidenceLink))}" target="_blank" rel="noopener noreferrer">Evidence</a>` : '—'}</td></tr>`).join('') || '<tr><td colspan="6">No deliverables recorded for the selected week.</td></tr>';
     return `<details class="weekly-person"><summary>${escapeHtml(person.name)} · ${person.assigned} deliverables · ${person.completed} completed in week · ${formatHours(person.hoursMs)} h</summary><div class="table-wrap"><table><thead><tr><th>Task / Deliverable</th><th>Current Status</th><th>Due</th><th>Done in week?</th><th>Tracked time</th><th>Evidence</th></tr></thead><tbody>${rows}</tbody></table></div></details>`;
   }).join('');
   return page('Weekly Reports', `<div class="panel"><div class="weekly-report-top"><div><h1>Weekly Deliverables Report</h1><p>Monitor each employee's deliverables, completion, overdue items and time tracked. Report period: <b>${escapeHtml(prettyDate(report.monday))} - ${escapeHtml(prettyDate(report.sunday))}</b>.</p></div><a class="button" href="${escapeAttr(download)}">Download PDF</a></div>
@@ -2769,6 +2799,13 @@ function cleanText(value) {
 function nullableText(value) {
   const v = cleanText(value);
   return v || null;
+}
+
+function isValidInputDate(value) {
+  const date = String(value || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(date + 'T00:00:00Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
 }
 
 function clampNumber(value, min, max, fallback) {
@@ -3078,7 +3115,7 @@ function importSetupRows(db, rows) {
   }
   db.setup.integrationFields = {
     projects: ['Project ID', 'Project Name', 'Project Category', 'Project Owner', 'Sponsor / Approver', 'Current Phase', 'Priority', 'Status', 'Start Date', 'Target End Date', 'Current Blocker', 'Next Milestone', 'Decision Required', 'Impact if Delayed', 'Last Update', 'Project Folder / Link'],
-    tasks: ['Task ID', 'Project ID', 'Task / Deliverable', 'Assigned To', 'Assigned By', 'Priority', 'Status', 'Due Date', 'Progress %', 'Blocker?', 'Delay Category', 'Approval Required?', 'Evidence Link', 'Next Action', 'Evidence Type'],
+    tasks: ['Task ID', 'Project ID', 'Task / Deliverable', 'Assigned To', 'Assigned By', 'Priority', 'Status', 'Due Date', 'Progress %', 'Blocker?', 'Delay Category', 'Approval Required?', 'Evidence Link', 'Description', 'Evidence Type'],
     delays: ['Delay ID', 'Project ID', 'Related Task ID', 'Delay Category', 'Delay / Blocker Description', 'Responsible Party', 'Required Decision / Action', 'Impact Area', 'Estimated Days Impact', 'Resolution / Recovery Plan'],
     risks: ['Risk ID', 'Project ID', 'Risk / Issue', 'Type', 'Category', 'Owner / DRI', 'Likelihood (1-5)', 'Impact (1-5)', 'Mitigation / Preventive Action', 'Status'],
     approvals: ['Approval ID', 'Project ID', 'Approval Type', 'Requested By', 'Approver', 'Approval Item / Decision Needed', 'Required By', 'Status', 'Impact Area'],
@@ -3195,7 +3232,7 @@ function importTasks(db, rows, XLSX, options = {}) {
       approvalRequired: excelCellText(rowValue(row, ['Approval Required?'])),
       approvalId: excelCellText(rowValue(row, ['Approval ID'])),
       evidenceLink: excelCellText(rowValue(row, ['Evidence Link'])),
-      nextAction: excelCellText(rowValue(row, ['Next Action', 'Next Action ', 'Notes'])) || (options.nxp ? `Complete ${title || 'NXP documentation item'}.` : ''),
+      nextAction: excelCellText(rowValue(row, ['Description', 'Task Description', 'Next Action', 'Next Action ', 'Work Note / Next Action', 'Work Notes', 'Notes'])) || (options.nxp ? `Complete ${title || 'NXP documentation item'}.` : ''),
       managerComment: excelCellText(rowValue(row, ['Manager Comment'])),
       completionDate: excelDate(rowValue(row, ['Completion Date']), XLSX),
       qualityRating: excelNumber(rowValue(row, ['Quality Rating']), ''),
@@ -4137,6 +4174,32 @@ async function handleRequest(req, res) {
       await saveDb(db);
       return redirect(res, returnTo);
     }
+    // Field-specific metadata updates work on ALL tasks, even completed, historical,
+    // or workflow steps waiting for a predecessor. They never change task status.
+    if (req.method === 'POST' && pathname === '/tasks/details') {
+      const user = requireLogin(req, res, db); if (!user) return;
+      const form = await parseUrlEncoded(req);
+      const task = (db.tasks || []).find(t => String(t.id) === String(form.id || ''));
+      if (!task) return send(res, 404, page('Task not found', '<div class="panel"><h1>Task not found</h1></div>', user));
+      if (!taskAssignableByUser(task, user))
+        return send(res, 403, page('Access restricted', '<div class="panel"><h1>You are not permitted to edit this task.</h1></div>', user));
+      const hasDueDate = Object.prototype.hasOwnProperty.call(form, 'dueDate');
+      const hasDescription = Object.prototype.hasOwnProperty.call(form, 'nextAction');
+      if (!hasDueDate && !hasDescription)
+        return send(res, 400, page('Nothing to update', '<div class="panel"><h1>No due date or description provided.</h1></div>', user));
+      if (hasDescription && !taskDescriptionEditableByUser(task, user))
+        return send(res, 403, page('Description locked', '<div class="panel"><h1>Only the task creator can edit the description.</h1></div>', user));
+      if (hasDueDate && form.dueDate && !isValidInputDate(form.dueDate))
+        return send(res, 400, page('Invalid due date', '<div class="panel"><h1>Choose a valid due date.</h1></div>', user));
+      if (hasDueDate) task.dueDate = nullableText(form.dueDate);
+      if (hasDescription) task.nextAction = cleanText(form.nextAction);
+      task.lastUpdateDate = todayDate();
+      task.lastUpdatedBy = user.displayName;
+      syncOperationalAutomation(db, user);
+      addAudit(db, user, 'task_details_update', `Updated details for ${task.id}: ${[hasDueDate && 'due date', hasDescription && 'description'].filter(Boolean).join(', ')}`);
+      await saveDb(db);
+      return redirect(res, taskWorkspaceLink(task.id));
+    }
     if (req.method === 'POST' && pathname === '/tasks/update') {
       const user = requireLogin(req, res, db); if (!user) return;
       const form = await parseUrlEncoded(req);
@@ -4144,6 +4207,10 @@ async function handleRequest(req, res) {
       if (!task) return send(res, 404, page('Task not found', '<div class="panel"><h1>Task not found</h1></div>', user));
       if (!taskAssignableByUser(task, user)) return send(res, 403, page('Access restricted', '<div class="panel"><h1>You can only update tasks assigned to you or assigned by you. Level 5 can update all tasks.</h1></div>', user));
       if (Number(user.clearance || 1) < 5 && task.workflowManaged && samePerson(task.assignedTo, user.displayName) && !isCurrentWorkflowTask(db, task)) return send(res, 403, page('Workflow step locked', '<div class="panel"><h1>This step is not active yet.</h1><p>Earlier workflow steps must be completed before you can pick up this task.</p><p><a class="button" href="/tasks">Back to tasks</a></p></div>', user));
+      if (Object.prototype.hasOwnProperty.call(form, 'nextAction') && !taskDescriptionEditableByUser(task, user))
+        return send(res, 403, page('Description locked', '<div class="panel"><h1>Only the task creator can edit the description.</h1></div>', user));
+      if (Object.prototype.hasOwnProperty.call(form, 'dueDate') && form.dueDate && !isValidInputDate(form.dueDate))
+        return send(res, 400, page('Invalid due date', '<div class="panel"><h1>Choose a valid due date.</h1></div>', user));
       if (form.assignedTo && isExcludedFromDeliverables(form.assignedTo) && !samePerson(form.assignedTo, task.assignedTo))
         return send(res, 400, page('Task assignment restricted', '<div class="panel"><h1>Task assignment restricted</h1><p>Akin and System Administrator are excluded from deliverable tasks.</p></div>', user));
       const previousStatus = task.status;
@@ -4170,7 +4237,8 @@ async function handleRequest(req, res) {
         task.startedAt = task.startedAt || new Date().toISOString();
         if (!task.progress) task.progress = 0.25;
       }
-      task.nextAction = cleanText(form.nextAction) || task.nextAction;
+      if (Object.prototype.hasOwnProperty.call(form, 'nextAction')) task.nextAction = cleanText(form.nextAction);
+      if (Object.prototype.hasOwnProperty.call(form, 'dueDate')) task.dueDate = nullableText(form.dueDate);
       if (typeof form.comments !== 'undefined') task.comments = cleanText(form.comments);
       task.lastUpdateDate = todayDate();
       task.lastUpdatedBy = user.displayName;
@@ -4294,6 +4362,10 @@ async function handleRequest(req, res) {
       if (!task) return send(res, 404, page('Workflow step not found', '<div class="panel"><h1>Workflow step not found</h1></div>', user));
       if (form.assignedTo && isExcludedFromDeliverables(form.assignedTo) && !samePerson(form.assignedTo, task.assignedTo))
         return send(res, 400, page('Workflow assignment restricted', '<div class="panel"><h1>Akin and System Administrator cannot own workflow deliverables.</h1></div>', user));
+      if (Object.prototype.hasOwnProperty.call(form, 'nextAction') && !taskDescriptionEditableByUser(task, user))
+        return send(res, 403, page('Description locked', '<div class="panel"><h1>Only the task creator can edit the description.</h1></div>', user));
+      if (Object.prototype.hasOwnProperty.call(form, 'dueDate') && form.dueDate && !isValidInputDate(form.dueDate))
+        return send(res, 400, page('Invalid due date', '<div class="panel"><h1>Choose a valid due date.</h1></div>', user));
       const previousStepAssignee = task.assignedTo;
       task.title = cleanText(form.title) || task.title;
       task.assignedTo = cleanText(form.assignedTo) || task.assignedTo;
@@ -4302,7 +4374,7 @@ async function handleRequest(req, res) {
       task.role = task.assignedRole;
       task.priority = cleanText(form.priority) || task.priority;
       task.dueDate = nullableText(form.dueDate);
-      task.nextAction = cleanText(form.nextAction) || task.nextAction;
+      if (Object.prototype.hasOwnProperty.call(form, 'nextAction')) task.nextAction = cleanText(form.nextAction);
       task.workflowOrder = Math.max(1, Number(form.workflowOrder || task.workflowOrder || 1));
       task.lastUpdateDate = todayDate();
       if (!samePerson(previousStepAssignee, task.assignedTo)) {

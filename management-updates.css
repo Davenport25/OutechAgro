@@ -69,3 +69,10 @@ html[data-theme="dark"] .employee-task-group,html[data-theme="dark"] .admin-user
   .employee-task-group-meta {font-size:11px;}
   .category-tabs a {flex:1 1 130px;}
 }
+/* Task metadata stays visible and editable even when status updates are locked. */
+.task-workspace-primary .task-details-editor {padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);}
+.task-workspace-primary .task-details-editor h2 {font-size:16px;margin:0 0 7px;}
+.task-workspace-primary .task-details-editor > p {margin:0 0 16px;font-size:13px;line-height:1.5;}
+.task-workspace-primary .task-description-readonly {min-width:0;grid-column:1 / -1;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--ui-soft);}
+.task-workspace-primary .task-description-readonly p {white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0;line-height:1.55;}
+.task-workspace-primary .task-description-readonly small {color:var(--muted);}
